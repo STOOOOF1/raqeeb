@@ -170,7 +170,15 @@
     const wake = () => { if (!document.hidden && Date.now() - lastReloadAt > 30000) reload(); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
+    // الحارس في أندرويد (Guard.kt): اتصال مستقل يوصل قرارات الوالدين فورًا ولو توقفت هذه الواجهة في الخلفية.
+    // يأخذ رمز الجلسة من هنا عند الدخول وكل تجديد (لا يجدّده بنفسه)، ويوقظنا بـ ckWake عند أي تغيير يخص القفل
+    const guard = (session) => {
+      try { if (B && B.setAuth) B.setAuth(JSON.stringify({ url: CONFIG.url, key: CONFIG.key, token: session?.access_token || '', child: S.me?.child_id || '' })); } catch { /* إصدار قديم */ }
+    };
+    sb.auth.getSession().then(({ data }) => guard(data.session), () => {});
+    sb.auth.onAuthStateChange((_ev, session) => guard(session));
   }
+  window.ckWake = () => { if (S.me && S.d.child) reload(true); };
 
   // التحميل: لا يجري تحميلان معًا، وغير المستعجل لا يتكرر أسرع من مرة كل 3 ثوانٍ (تُدمج الطلبات المتلاحقة في واحد)
   const RELOAD_GAP = 3000;

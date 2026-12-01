@@ -11,6 +11,7 @@ class AdminReceiver : DeviceAdminReceiver() {
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         savePairCode(context, intent)
         Policy.apply(context)
+        Guard.start(context)
         Policy.bringToFront(context)
     }
 }
@@ -20,6 +21,7 @@ class PolicyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Screen.init(context)
         Policy.enforce(context)
+        Guard.start(context) // إن أوقفه النظام
     }
 }
 
@@ -28,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Screen.init(context)
         Policy.enforce(context)
+        Guard.start(context)
         // بعد التحديث من داخل التطبيق نعيد فتح الواجهة
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Policy.bringToFront(context)
     }
