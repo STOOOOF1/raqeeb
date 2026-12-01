@@ -1,5 +1,6 @@
 package app.contkid.kid
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.media.AudioManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -78,6 +81,37 @@ class Guard : Service() {
         }
     }
     private val reconnect = Runnable { connect() }
+
+    /**
+     * المراقب: كل ثانية، إن كان الجهاز مقفلًا (انتهى الوقت أو حلّ الفاصل أو قفل الوالدين) والطفل خارج رقيب،
+     * يُعاد إلى واجهة رقيب فورًا. لا يعتمد على أن يُغلق النظام التطبيق بنفسه عند خروجه من قائمة Lock Task
+     * (لا يحدث ذلك في بعض الأجهزة)، ومع تعليق التطبيقات لا يستطيع الطفل العودة إليها.
+     */
+    private var lastPull = 0L
+    private val watchdog = object : Runnable {
+        override fun run() {
+            runCatching { watch() }
+            main.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun watch() {
+        val c = this
+        if (!Policy.isOwner(c) || !Policy.kiosk(c)) return
+        // انتهى الوقت ولم يصل منبّه أو سياسة بعد: يُطبَّق القفل الآن
+        if (!Policy.isOpen(c) && Policy.allowedAreOpen(c)) Policy.apply(c)
+        if (Policy.isOpen(c) || MainActivity.resumed) return
+        val now = System.currentTimeMillis()
+        if (now < MainActivity.permissionUntil || now - lastPull < 1_500) return
+        val pm = getSystemService(PowerManager::class.java)
+        val kg = getSystemService(KeyguardManager::class.java)
+        if (!pm.isInteractive || kg.isKeyguardLocked) return // الشاشة مطفأة أو على قفل الشاشة
+        val am = getSystemService(AudioManager::class.java)
+        if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return // مكالمة جارية
+        lastPull = now
+        MainActivity.instance?.closeSite()
+        Policy.bringToFront(c)
+    }
     private val wakeUi = Runnable { MainActivity.instance?.js("window.ckWake && window.ckWake()") }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -87,6 +121,7 @@ class Guard : Service() {
         running = this
         goForeground()
         onConfig()
+        main.postDelayed(watchdog, 1_000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

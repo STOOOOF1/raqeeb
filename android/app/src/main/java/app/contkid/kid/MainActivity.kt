@@ -39,6 +39,10 @@ class MainActivity : Activity() {
         private const val HOST = "appassets.androidplatform.net"
         private const val START = "https://$HOST/kid/index.html"
         @Volatile var instance: MainActivity? = null
+        /** الواجهة ظاهرة أمام الطفل الآن (يقرؤه مراقب الحارس) */
+        @Volatile var resumed = false
+        /** نافذة أذونات النظام مفتوحة: لا يسحب المراقب الواجهة فوقها حتى هذا الوقت */
+        @Volatile var permissionUntil = 0L
     }
 
     private lateinit var rootView: FrameLayout
@@ -90,13 +94,25 @@ class MainActivity : Activity() {
         savePairCode(this, intent) // PROVISIONING_SUCCESSFUL قد يحمل الإضافات أيضًا
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(START)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !Policy.isOwner(this)) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            askPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
         Guard.start(this)
     }
 
+    /** طلب إذن من النظام (requestPermissions نهائية لا تُعاد كتابتها): يُعلم المراقب فلا يسحب الواجهة فوق النافذة */
+    private fun askPermissions(perms: Array<String>, code: Int) {
+        permissionUntil = System.currentTimeMillis() + 60_000
+        requestPermissions(perms, code)
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        resumed = true
         Policy.apply(this)
     }
 
@@ -134,6 +150,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        permissionUntil = 0L
         if (requestCode != 1) return
         val req = pendingAudio ?: return
         pendingAudio = null
@@ -248,7 +265,7 @@ class MainActivity : Activity() {
             if (rescan) {
                 Wifi.prepare(a)
                 if (!Wifi.hasLocationPermission(a)) runOnUiThread {
-                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                    askPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
                 }
             }
             return Wifi.networks(a, rescan)
@@ -314,7 +331,7 @@ class MainActivity : Activity() {
             if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) && request.origin.host == HOST) {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     pendingAudio = request
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+                    askPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
                 } else {
                     request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
                 }

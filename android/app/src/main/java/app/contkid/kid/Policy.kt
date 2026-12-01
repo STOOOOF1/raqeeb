@@ -32,6 +32,9 @@ object Policy {
     fun kiosk(c: Context): Boolean = prefs(c).getBoolean("kiosk", true)
     fun allowed(c: Context): Set<String> = prefs(c).getStringSet("allowed", emptySet()) ?: emptySet()
 
+    /** آخر تطبيق للسياسة كان والجهاز مفتوحًا (التطبيقات المسموحة متاحة الآن) */
+    fun allowedAreOpen(c: Context): Boolean = prefs(c).getBoolean("appliedOpen", false)
+
     fun isOpen(c: Context): Boolean {
         val p = prefs(c)
         val now = System.currentTimeMillis()
