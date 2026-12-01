@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- الحارس (Guard.kt): خدمة دائمة تتلقى قفل الوالدين فورًا -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
         <intent>
@@ -85,6 +88,15 @@
         </receiver>
 
         <receiver android:name=".PolicyReceiver" android:exported="false" />
+
+        <service
+            android:name=".Guard"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Parental control: receives lock commands from parents in real time" />
+        </service>
 
         <receiver android:name=".UpdateReceiver" android:exported="false" />
 

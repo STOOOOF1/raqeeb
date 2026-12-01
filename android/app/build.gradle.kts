@@ -66,4 +66,9 @@ android {
     sourceSets["main"].assets.srcDir(syncWeb)
 }
 
+dependencies {
+    // اتصال Realtime الأصلي في الحارس (Guard.kt)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}
+
 tasks.named("preBuild") { dependsOn(syncWeb) }
