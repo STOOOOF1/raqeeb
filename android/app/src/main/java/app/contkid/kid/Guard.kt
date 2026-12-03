@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 /**
  * الحارس: خدمة دائمة (Foreground Service) تُبقي تطبيق الطفل حيًّا، وتفتح اتصالًا أصليًّا بـ Supabase Realtime
  * مستقلًّا عن الواجهة، فتصل قرارات الوالدين فورًا ولو كانت الواجهة متوقفة في الخلفية والطفل داخل تطبيق آخر:
- * - القفل اليدوي (force_lock) يُطبَّق هنا مباشرة دون انتظار الواجهة.
+ * - القفل اليدوي (force_lock) والإغلاق الكامل لبقية اليوم (day_lock_at) يُطبَّقان هنا مباشرة دون انتظار الواجهة.
  * - أي تغيير آخر في وقته (إلغاء إذن، عقوبة، تصفير، إيقاف القفل…) يوقظ الواجهة لتعيد الحساب وترسل السياسة.
  *
  * لا يجدّد الحارس الجلسة بنفسه (رمز التجديد يُستهلك مرة واحدة، فتجديده هنا يُبطل جلسة الواجهة)،
@@ -234,9 +234,19 @@ class Guard : Service() {
             if (sig == childSig) return // نبضة أو إبلاغ استخدام: لا شيء يخص القفل
             childSig = sig
             // قفل يدوي من الوالدين: يُطبَّق فورًا دون انتظار الواجهة
-            if (record.optBoolean("force_lock", false) && Policy.kiosk(this)) Policy.lockNow(this)
+            if ((record.optBoolean("force_lock", false) || dayLocked(record)) && Policy.kiosk(this)) Policy.lockNow(this)
         }
         wake()
+    }
+
+    /** إغلاق كامل لبقية اليوم (day_lock_at من يوم الجهاز الحالي): يُقفل فورًا، والواجهة تعرض شاشة الإغلاق وعدّادها */
+    private fun dayLocked(r: JSONObject): Boolean {
+        val at = r.optString("day_lock_at", "")
+        if (at.isEmpty() || at == "null") return false
+        return runCatching {
+            val zone = java.time.ZoneId.systemDefault()
+            java.time.OffsetDateTime.parse(at).atZoneSameInstant(zone).toLocalDate() == java.time.LocalDate.now(zone)
+        }.getOrDefault(false)
     }
 
     private fun sigOf(r: JSONObject): String {
