@@ -260,7 +260,11 @@
     }
     if (p.table === 'submissions' && p.eventType === 'INSERT' && p.new.status === 'pending') {
       const c = S.children.find((x) => x.id === p.new.child_id);
-      notify((c?.name || 'الطفل') + ' أنجز مهمة', 'بانتظار مراجعتك');
+      notify((c?.name || 'الطفل') + ' أنجز مهمة', p.new.auto_check ? 'يعترض على المصحح الآلي، بانتظار مراجعتك' : 'بانتظار مراجعتك');
+    }
+    if (p.table === 'submissions' && p.eventType === 'INSERT' && p.new.auto) {
+      const c = S.children.find((x) => x.id === p.new.child_id);
+      notify('✅ ' + (c?.name || 'الطفل') + ' سمّع بلا أخطاء', 'أُجيز آليًا');
     }
     reloadSoon();
   }
@@ -476,10 +480,21 @@
               h('div', { class: 'small muted' }, `${ch?.name || ''} · ${KINDS[s.kind]?.name || ''} · ${clock(s.created_at)}`))),
           s.portion && s.kind === 'draw' ? h('div', { class: 'small' }, 'المطلوب: ' + s.portion) : s.portion ? h('details', {}, h('summary', { class: 'small' }, 'عرض المقطع المطلوب'), h('div', { class: 'portion', style: 'font-size:1rem' }, s.portion)) : null,
           s.audio_path ? CK.audioPlayer(s.audio_path) : null,
+          s.auto_check ? autoCheckBox(s.auto_check) : null,
           h('div', { class: 'row' },
             h('button', { class: 'btn ok grow', onclick: () => review(s, true) }, s.kind === 'main' ? '✓ تأكيد' : `✓ إجازة (${t?.reward_min || 30} د)`),
             h('button', { class: 'btn plain', onclick: () => review(s, false) }, '✗ إعادة')));
       }) : h('p', { class: 'muted' }, 'لا توجد مهام بانتظار المراجعة.')));
+
+    const autoToday = S.d.subs.filter((s) => s.auto && s.day === CK.dayStr(new Date()));
+    if (autoToday.length) out.push(card('✅ سمّع اليوم وأُجيز آليًا', autoToday.map((s) => {
+      const t = S.d.tasks.find((x) => x.id === s.task_id), ch = S.children.find((x) => x.id === s.child_id);
+      const unit = t ? CK.parseUnits(t.body, t.split) : [];
+      return h('div', { class: 'item' }, h('span', { class: 'avatar' }, '📖'),
+        h('div', { class: 'grow' }, h('b', {}, t?.title || 'حفظ القرآن'),
+          h('div', { class: 'small muted' }, `${ch?.name || ''} · الآيات ${(s.units_from ?? 0) + 1} إلى ${s.units_to ?? ''}` + (unit.length ? ` من ${unit.length}` : '') + ` · ${clock(s.created_at)}`)),
+        h('span', { class: 'tag ok' }, 'تلقائي'));
+    })));
 
     if (st.mainList.length) out.push(card('المهام الرئيسية اليوم', st.mainList.map((m) => h('div', { class: 'item' },
       h('span', { class: 'grow' }, m.task.title),
@@ -491,6 +506,17 @@
       h('span', { class: 'grow' }, g.title || 'وقت إضافي'), h('span', { class: 'tag pri' }, g.minutes + ' دقيقة'),
       h('button', { class: 'iconbtn', title: 'حذف', onclick: () => run(async () => { await q(sb.from('grants').delete().eq('id', g.id)); await reload(); }) }, '🗑')))));
     return out;
+  }
+
+  // تنبيهات المصحح الآلي التي اعترض عليها الطفل
+  function autoCheckBox(c) {
+    const ERR = window.CKTasmee?.ERR || {};
+    const list = c.mistakes || [];
+    return h('div', { class: 'card warn', style: 'padding:10px' }, h('b', { class: 'small' }, '🙋 يرى أن قراءته صحيحة، وكان المصحح الآلي قد نبّه على:'),
+      list.length ? h('ul', { class: 'small' }, list.map((m) => h('li', {}, `الآية ${m.ayah}: «${m.text}» — ${ERR[m.cls] || m.cls}`))) : null,
+      c.full === false ? h('div', { class: 'small' }, 'وقال المصحح إنه لم يُكمل المقطع إلى آخره.') : null,
+      !list.length && c.full !== false ? h('div', { class: 'small' }, 'لم يجد المصحح أخطاء (الإجازة الآلية موقوفة لهذا الطفل).') : null,
+      h('div', { class: 'small muted' }, 'المصحح الآلي غير مدرَّب على أصوات الأطفال بعد، فاستمع للتسجيل قبل أن تقرر.'));
   }
 
   // ================= الأوقات الرسمية =================
@@ -1005,6 +1031,7 @@
         h('button', { class: 'btn ghost', onclick: () => setupQR(c) }, '📷 تجهيز جهاز جديد برمز QR'),
         sw('المهام الرئيسية تحتاج تأكيدي', 'main_requires_approval', 'عند الإيقاف يكفي أن يبلّغ الطفل بإنجازها ويصلك إشعار.'),
         sw('وضع القفل الكامل على الجهاز', 'kiosk_enabled', 'أوقفه مؤقتًا إذا أردت استخدام جهاز الطفل بحرية أو تثبيت تطبيقات.'),
+        sw('إجازة تسميع القرآن آليًا', 'auto_hifz', 'إذا سمّع بلا أخطاء عند المصحح الآلي يكسب الوقت فورًا ويصلك إشعار. عند الإيقاف يبقى المصحح يعينه، ويُرسل تسميعه إليك دائمًا.'),
         num('حد المهام السريعة يوميًا', 'max_quick_per_day', 0, 20),
         num('حد مهام النصف ساعة يوميًا', 'max_extra_per_day', 0, 20),
         h('h2', { style: 'margin-top:8px' }, '⏰ وقت الاستخدام اليومي'),

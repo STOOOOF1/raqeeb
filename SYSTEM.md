@@ -69,6 +69,7 @@
 | `kid/index.html` | 19 | صفحة واجهة الطفل |
 | `kid/kid.js` | 613 | منطق واجهة الطفل: النبض، عدّاد الشاشة، العمليات المؤجلة، الفواصل، المهام، يوتيوب، المحادثة |
 | `kid/games.js` | 107 | الاختبارات والألعاب الذهنية (`Games`) |
+| `shared/tasmee.js` | — | **التسميع الآلي** (`CKTasmee`): يطابق آيات المهمة الملصوقة مع المصحف (`shared/vendor/tilawa/quran.json`، رسم عثماني من Tanzil) بمقارنة هيكل الحروف، ويحمّل محرك «تلاوة» (`shared/vendor/tilawa/tilawa-web.mjs`، حزمة من `@tilawa/core` 2.3.0 مع onnxruntime-web 1.30.0، رخصة MIT) بالنموذج الخفيف، وجلسة التسميع: الكلمات مخفية وتظهر عند قراءتها، وتُلوَّن الأخطاء، ويُسجَّل الصوت للاعتراض. النموذج (24.7MB) والمرجع وملفات wasm تُنزَّل أول مرة من tilawa.dev وتُحفظ في Cache API. المحرك غير مدرَّب على أصوات الأطفال بعد، فيبقى الاعتراض والإرسال للوالد متاحين دائمًا |
 | `shared/trips.js` | — | **رحلاتنا** (`TRIPS`): محرر الرحلة للوالد، وعرض الرحلة خطوة خطوة للطفل، وشاشة إجابات الطفل، والألعاب العائلية (قائمة الألعاب القائمة والانتظار والدورة والنتائج). مشترك بين الطرفين |
 
 ---
@@ -107,7 +108,7 @@
 | `yt_channels` | قنوات يوتيوب المسموحة | `channel_id`، `title`، `thumb` |
 | `sites` | المواقع المسموحة للطفل (ترحيل `kid_sites`) | `url` (https فقط، فريد لكل طفل)، `title`، `whole_site` (true = كل صفحات النطاق ونطاقاته الفرعية، false = الصفحة وما تحت مسارها) |
 | `tasks` | المهام | `kind`، `title`، `body`، `split` (`line`/`sentence`)، `unit_size`، `progress`، `questions` (jsonb)، `config` (jsonb)، `reward_min`، `active`، `sort` |
-| `submissions` | إنجازات الطفل | `task_id`، `kind`، `day`، `status` (`pending`/`approved`/`rejected`)، `audio_path`، `portion`، `units_from`، `units_to`، `reviewed_at` |
+| `submissions` | إنجازات الطفل | `task_id`، `kind`، `day`، `status` (`pending`/`approved`/`rejected`)، `audio_path`، `portion`، `units_from`، `units_to`، `reviewed_at`، `auto` (أجازه المصحح الآلي)، `auto_check` (jsonb: تنبيهات المصحح عند اعتراض الطفل `{mistakes:[{cls,ayah,word,text}], full}`) |
 | `grants` | فترات الوقت الممنوحة | `source` (`parent`/`task`/`quick`)، `minutes`، `status` (`ready`/`active`/`cancelled`)، `with_breaks`، `breaks_done`، `starts_at`، `ends_at` |
 | `penalties` | العقوبات (إنقاص من الوقت المكتسب) | `minutes`، `applied_sec` (ما خُصم فعلًا بالثواني)، `reason`، `by_name`، `day`، `expires_at` (نهاية يوم العقوبة: بعدها يسقط ما لم يُخصم) |
 | `break_items` | مكتبة الفوائد | `kind` (`question`/`fact`/`story`)، `title`، `body`، `options`، `answer`، `active`، `child_id` (فارغ = لكل الأطفال) |
@@ -165,6 +166,7 @@
 | `cancel_penalty(id)` | الوالد | يحذف العقوبة ويعيد ما خُصم منها رصيدًا **جاهزًا** بعنوان «إلغاء عقوبة» |
 | `apply_penalties(child)` | داخلية | تخصم العقوبات غير المكتملة من الأرصدة المكتسبة فقط (لا يُمس إذن الوالدين): الأوقات الجاهزة أولًا (الأحدث فالأقدم، ويُلغى ما صار صفرًا)، ثم الوقت الجاري أو الموقوف من آخره (تُقدَّم `ends_at` دون أن تقل عن الآن أو لحظة الإيقاف). ما لا يكفيه الرصيد يبقى دَينًا |
 | `save_push_sub(...)` | الوالد | يحفظ اشتراك الإشعارات |
+| `claim_hifz(task, day, from, to, id)` | الطفل | للقرآن بعد تسميع بلا أخطاء عند المصحح الآلي: يتحقق من `children.auto_hifz` ومن أن `from = progress` ومن عدم وجود تسميع معلّق ومن `max_extra_per_day`، ثم يسجّل إنجازًا معتمدًا (`auto`) ويقدّم `progress` وينشئ رصيدًا **جاهزًا** (`task`). `id` من الجهاز يمنع التكرار. يثق بحكم الجهاز كما يثق `claim_quick` |
 | `claim_quick(task, day, id, start)` | الطفل | للقراءة والألغاز: يتحقق من أن المهمة لم تُنجز اليوم ومن الحد اليومي للمهام السريعة، ثم يسجّل إنجازًا معتمدًا ورصيدًا **جاهزًا** يبدؤه الطفل (`start` مهمل). يقبل معرّفًا من الجهاز ليكون التنفيذ متكررًا بلا أثر |
 | `start_grant(id, start)` | الطفل | يبدأ وقتًا مكتسبًا جاهزًا (ويمسح إيقافًا معلّقًا من يوم سابق). وإن كان الوقت موقوفًا اليوم يرسل الجهاز استئنافًا قبله |
 | `break_done(grant, secs, op)` | الطفل | يمدّ نهاية الوقت بمدة الراحة (بحد `break_max_sec`)، مع منع التكرار عبر `client_ops` |
@@ -326,6 +328,10 @@
  الطفل يرسل ─► submissions (pending) ─► إشعار للوالد
             ─► الوالد يقبل (review_submission)
             ─► grants (ready, task) ─► الطفل يضغط «ابدأ» (start_grant) ─► active
+
+مهمة قرآن بالمصحح الآلي (shared/tasmee.js، محرك «تلاوة» على الجهاز):
+ بلا أخطاء مؤكدة ─► claim_hifz ─► submissions (approved, auto) + grants (ready, task) + progress ─► إشعار للوالد
+ أخطاء + اعتراض الطفل ─► submissions (pending, auto_check + تسجيل) ─► المسار المعتاد
 
 مهمة قراءة/لغز:
  الطفل ينجح ─► claim_quick ─► submissions (approved) + grants (active, quick) فورًا

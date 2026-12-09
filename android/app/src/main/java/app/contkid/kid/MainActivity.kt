@@ -289,7 +289,8 @@ class MainActivity : Activity() {
             return try {
                 val ext = path.substringAfterLast('.', "")
                 val mime = when (ext) {
-                    "js" -> "text/javascript"
+                    "js", "mjs" -> "text/javascript"
+                    "wasm" -> "application/wasm"
                     "css" -> "text/css"
                     "svg" -> "image/svg+xml"
                     "html" -> "text/html"

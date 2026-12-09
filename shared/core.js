@@ -304,6 +304,8 @@ const CK = (() => {
   window.addEventListener('pagehide', killAllRecs);
   // تطبيق الأندرويد يستدعيها عند الخروج منه، لأن WebView لا يطلق visibilitychange دائمًا
   window.ckStopMic = killAllRecs;
+  // تسجيل من خارج هذا الملف (كالتسميع الآلي) يُغلق مع البقية: handle = {cancel}، تعيد دالة لإلغاء التتبع
+  const trackRec = (handle) => { liveRecs.add(handle); return () => liveRecs.delete(handle); };
   async function startRecording() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     let ended = false;
@@ -611,7 +613,7 @@ const CK = (() => {
   return {
     ytId, ytStart, parseTime, fmtTime, ytThumb, siteUrl, siteHost,
     sb, h, $, toast, run, q, modal, confirmBox, errMsg, dayStr, clock, hm, countdown, ago, WEEKDAYS, KINDS,
-    parseUnits, splitUnits, nextPortion, words, computeState, dayLockEnd, livePause, usedToday, gate, me, fn, subscribe, debounce,
+    trackRec, parseUnits, splitUnits, nextPortion, words, computeState, dayLockEnd, livePause, usedToday, gate, me, fn, subscribe, debounce,
     startRecording, uploadAudio, audioUrl, removeAudio, audioPlayer, recordButton, Chat, famUnread, chatTabs, beep, shuffle,
   };
 })();
