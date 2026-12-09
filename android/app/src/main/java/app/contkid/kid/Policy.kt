@@ -9,6 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.telecom.TelecomManager
 import org.json.JSONObject
 
@@ -62,12 +66,16 @@ object Policy {
                 runCatching { dpm.setLockTaskPackages(admin, arrayOf()) }
                 runCatching { dpm.clearPackagePersistentPreferredActivities(admin, c.packageName) }
                 for (r in RESTRICTIONS) runCatching { dpm.clearUserRestriction(admin, r) }
+                suspendApps(c, dpm, admin, null, emptySet())
+                prefs(c).edit().putBoolean("appliedOpen", true).apply()
             } else {
                 val pkgs = LinkedHashSet<String>()
                 pkgs.add(c.packageName)
                 pkgs.addAll(listOf("com.google.android.permissioncontroller", "com.android.permissioncontroller", "com.android.server.telecom"))
                 (c.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage?.let { pkgs.add(it) }
-                if (isOpen(c)) pkgs.addAll(allowed(c))
+                val keep = HashSet(pkgs) // لا تُعلَّق أبدًا: رقيب والاتصال وشاشة الأذونات
+                val open = isOpen(c)
+                if (open) pkgs.addAll(allowed(c))
                 // لا تُسمح إعدادات الواي فاي هنا أبدًا: الاتصال يتم من داخل التطبيق (Wifi.kt)
                 runCatching { dpm.setLockTaskPackages(admin, pkgs.toTypedArray()) }
                 if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
@@ -88,15 +96,61 @@ object Policy {
                     dpm.setPermissionGrantState(admin, c.packageName, android.Manifest.permission.RECORD_AUDIO,
                         DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
                 }
+                suspendApps(c, dpm, admin, !open, keep)
+                // لحظة القفل: نأخذ تركيز الصوت فيتوقف أي مشغّل يعمل في الخلفية
+                if (!open && prefs(c).getBoolean("appliedOpen", true)) silence(c)
+                prefs(c).edit().putBoolean("appliedOpen", open).apply()
             }
         }
         schedule(c, now)
         MainActivity.instance?.syncLockTask()
     }
 
+    /**
+     * تعليق التطبيقات (مالك الجهاز): حين يُقفل الجهاز تُعلَّق التطبيقات المسموحة فتتوقف تمامًا، فلا تعمل في الخلفية
+     * ولا تظهر إشعاراتها، ويُرفع التعليق عند الفتح. وتطبيق أزاله الوالدان من المسموح يُعلَّق فورًا ولو كان الجهاز مفتوحًا.
+     * locked = null: رفع كل تعليق (وضع القفل متوقف).
+     */
+    private fun suspendApps(c: Context, dpm: DevicePolicyManager, admin: ComponentName, locked: Boolean?, keep: Set<String>) {
+        val p = prefs(c)
+        val allowed = allowed(c)
+        val was = p.getStringSet("suspended", emptySet()) ?: emptySet()
+        val last = p.getStringSet("lastAllowed", emptySet()) ?: emptySet()
+        val want = HashSet<String>()
+        when (locked) {
+            null -> {}
+            true -> { want.addAll(was); want.addAll(allowed); want.addAll(last) }
+            false -> { want.addAll(was); want.addAll(last); want.removeAll(allowed) }
+        }
+        want.removeAll(keep)
+        val on = want - was
+        val off = was - want
+        if (on.isNotEmpty()) {
+            val failed = runCatching { dpm.setPackagesSuspended(admin, on.toTypedArray(), true).toSet() }.getOrDefault(on)
+            want.removeAll(failed) // تطبيقات يرفض النظام تعليقها (كالمثبّت أو لوحة المفاتيح)
+        }
+        if (off.isNotEmpty()) runCatching { dpm.setPackagesSuspended(admin, off.toTypedArray(), false) }
+        p.edit().putStringSet("suspended", want).putStringSet("lastAllowed", HashSet(allowed)).apply()
+    }
+
+    /** يطلب تركيز الصوت لحظة القفل: المشغّلات توقف التشغيل عند فقده نهائيًا، ثم نتخلى عنه */
+    private fun silence(c: Context) {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).build()
+        runCatching { am.requestAudioFocus(req) }
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { am.abandonAudioFocusRequest(req) } }, 1500)
+    }
+
+    /** قفل فوري من الحارس (قفل يدوي من الوالدين) دون انتظار الواجهة؛ الواجهة ترسل السياسة الصحيحة بعدها */
+    fun lockNow(c: Context) {
+        prefs(c).edit().putBoolean("unlocked", false).apply()
+        enforce(c)
+    }
+
     /** يطبّق السياسة ويعيد واجهة الطفل للأمام إن انتهى الوقت المفتوح */
     fun enforce(c: Context) {
         apply(c)
+        if (!isOpen(c)) MainActivity.instance?.closeSite()
         if (kiosk(c) && !isOpen(c)) bringToFront(c)
     }
 

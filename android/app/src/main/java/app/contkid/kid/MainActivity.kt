@@ -92,6 +92,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !Policy.isOwner(this)) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
+        Guard.start(this)
     }
 
     override fun onResume() {
@@ -120,6 +121,9 @@ class MainActivity : Activity() {
 
     /** تنفيذ JavaScript في الواجهة من أي خيط */
     fun js(code: String) = web.post { web.evaluateJavascript(code, null) }
+
+    /** يغلق المتصفح المصغّر (انتهى الوقت أو قفل الوالدين) من أي خيط */
+    fun closeSite() = runOnUiThread { if (::site.isInitialized) site.close() }
 
     @Deprecated("زر الرجوع يُمرَّر إلى الواجهة")
     override fun onBackPressed() {
@@ -210,6 +214,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun closeSite() = runOnUiThread { site.close() }
+
+        /** جلسة الطفل للحارس الأصلي (Guard.kt): تُرسل عند الدخول وكل تجديد للرمز، وفارغة عند الخروج */
+        @JavascriptInterface
+        fun setAuth(json: String) = Guard.configure(this@MainActivity, json)
 
         @JavascriptInterface
         fun setPolicy(json: String) {

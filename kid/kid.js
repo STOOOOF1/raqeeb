@@ -178,7 +178,15 @@
     const wake = () => { if (!document.hidden && Date.now() - lastReloadAt > 30000) reload(); };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
+    // الحارس في أندرويد (Guard.kt): اتصال مستقل يوصل قرارات الوالدين فورًا ولو توقفت هذه الواجهة في الخلفية.
+    // يأخذ رمز الجلسة من هنا عند الدخول وكل تجديد (لا يجدّده بنفسه)، ويوقظنا بـ ckWake عند أي تغيير يخص القفل
+    const guard = (session) => {
+      try { if (B && B.setAuth) B.setAuth(JSON.stringify({ url: CONFIG.url, key: CONFIG.key, token: session?.access_token || '', child: S.me?.child_id || '' })); } catch { /* إصدار قديم */ }
+    };
+    sb.auth.getSession().then(({ data }) => guard(data.session), () => {});
+    sb.auth.onAuthStateChange((_ev, session) => guard(session));
   }
+  window.ckWake = () => { if (S.me && S.d.child) reload(true); };
 
   // التحميل: لا يجري تحميلان معًا، وغير المستعجل لا يتكرر أسرع من مرة كل 3 ثوانٍ (تُدمج الطلبات المتلاحقة في واحد)
   const RELOAD_GAP = 3000;
@@ -335,7 +343,7 @@
   window.onAppsChanged = CK.debounce(() => S.me && reportApps(true), 3000);
   // زر الرجوع في أندرويد: يغلق النافذة المفتوحة أو يعود للرئيسية
   window.onNativeBack = () => {
-    if (S.breakOpen) return;
+    if (S.breakOpen || dayLockEl) return;
     if (S.overlay) return closeOverlay();
     if (S.tab !== 'home') { S.tab = 'home'; render(); }
   };
@@ -378,6 +386,7 @@
       CK.beep(); toast('⏸ انتهى الوقت المسموح، وباقي وقتك محفوظ لك'); N.toast('⏸ انتهى الوقت المسموح، وباقي وقتك محفوظ لك');
       return;
     }
+    drawDayLock(st, tm);
     if (st.capped) st.until = snap('until', st.until);
     // راحة للعينين بعد كل N دقيقة متواصلة من فتح الشاشة، على أي وقت مفتوح
     let breakDue = false;
@@ -401,6 +410,34 @@
       if (!st.unlocked && S.overlay?.dataset.needsUnlock) closeOverlay();
       render();
     }
+  }
+
+  // ================= الإغلاق الكامل لبقية اليوم =================
+  // شاشة تغطي واجهة رقيب كلها (المهام والمحادثة والرحلات…) حتى منتصف الليل، بعدّاد تنازلي من ساعة الجهاز،
+  // فتبقى وتنتهي في موعدها دون إنترنت. يفتحها الوالد من إعدادات تطبيق الوالدين.
+  let dayLockEl = null;
+  function drawDayLock(st, tm) {
+    if (st.reason !== 'daylock') {
+      if (dayLockEl) { dayLockEl.remove(); dayLockEl = null; toast('🔓 انتهى الإغلاق، أهلًا بعودتك'); }
+      return;
+    }
+    if (!dayLockEl) {
+      if (S.breakOpen) S.breakOpen = false;
+      closeOverlay();
+      if (S.tab !== 'home') { S.tab = 'home'; render(); }
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      dayLockEl = h('div', { class: 'daylock', role: 'alertdialog', 'aria-live': 'polite' },
+        h('div', { class: 'dl-ic' }, '🔒'),
+        h('h1', {}, 'الجهاز مغلق لبقية اليوم'),
+        h('p', {}, 'أغلق والداك الجهاز إغلاقًا كاملًا، ويُفتح تلقائيًا بعد:'),
+        h('div', { class: 'dl-cd', dir: 'ltr' }),
+        h('p', { class: 'small dl-at' }),
+        h('p', { class: 'small', style: 'opacity:.75' }, 'نم مبكرًا، وغدًا يوم جديد بإذن الله 🌙'));
+      document.body.append(dayLockEl);
+      CK.beep(); N.toast('🔒 الجهاز مغلق لبقية اليوم');
+    }
+    $('.dl-cd', dayLockEl).textContent = CK.countdown(st.lockEnd - tm);
+    $('.dl-at', dayLockEl).textContent = 'يُفتح عند منتصف الليل (' + clock(st.lockEnd) + ')';
   }
 
   const capText = (m) => (m % 60 ? `${m} دقيقة` : m === 60 ? 'ساعة' : m === 120 ? 'ساعتان' : `${m / 60} ساعات`);
@@ -445,6 +482,7 @@
       line = st.canStart ? 'لديك وقت كسبته، ابدأه من الأسفل 🎁'
         : st.nextWindow ? `لديك وقت كسبته، تبدؤه الساعة ${clock(st.nextWindow.s)}` : 'لديك وقت كسبته، تبدؤه في الوقت المسموح';
     } else if (st.reason === 'cap') line = `انتهى حدّك اليومي (${capText(c.max_daily_min)})، نلتقي غدًا 🌙`;
+    else if (st.reason === 'daylock') { line = 'الجهاز مغلق لبقية اليوم 🌙'; big = CK.countdown(st.lockEnd - t.getTime()); }
     else if (st.reason === 'force') line = 'الجهاز مقفل من والديك';
     else if (st.reason === 'main') line = 'أنجز مهامك الرئيسية ليُفتح الجهاز';
     else line = 'أنجز مهمة لتكسب وقتًا 💪';

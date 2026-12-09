@@ -383,3 +383,13 @@ details.qbox summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* الإغلاق الكامل لبقية اليوم (جهاز الطفل): يغطي الواجهة كلها حتى منتصف الليل */
+.daylock {
+  position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center; background: #0b1020; color: #fff; user-select: none;
+}
+.daylock h1 { margin: 0; font-size: 1.6rem; }
+.daylock p { margin: 0; opacity: .9; }
+.daylock .dl-ic { font-size: 4rem; line-height: 1; }
+.daylock .dl-cd { font-size: 3.2rem; font-weight: 800; letter-spacing: 2px; font-variant-numeric: tabular-nums; margin: 6px 0; }

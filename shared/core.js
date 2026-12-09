@@ -164,6 +164,9 @@ const CK = (() => {
       windows, restricted, inWindow, canStart: false,
     };
     const capLeft = () => (c.max_daily_min ? c.max_daily_min * 60000 - usedToday(d, now) : Infinity);
+    // الإغلاق الكامل لبقية اليوم: يسبق كل شيء (حتى إذن الوالدين)، وينتهي وحده عند منتصف الليل بساعة الجهاز
+    const dl = dayLockEnd(c, now);
+    if (dl) return { ...base, reason: 'daylock', lockEnd: dl };
     if (c.force_lock) return { ...base, reason: 'force' };
     // فترات الأرصدة النشطة: إذن الوالدين دائمًا، والمكتسب بشرط إنجاز المهام الرئيسية
     // الإيقاف لا يتجاوز يومه: إيقاف من يوم سابق لا أثر له (أوقاته انتهت)، وإلا جمّد كل ما يكسبه الطفل بعده
@@ -233,6 +236,14 @@ const CK = (() => {
       if (t0 + left < st.until) { st.until = t0 + left; st.capped = true; st.windowCut = false; st.endGrant = null; }
     }
     return st;
+  }
+  // نهاية الإغلاق الكامل الجاري (منتصف الليل التالي بالملّي ثانية)، أو null إن لم يوجد أو كان من يوم سابق.
+  // يُحسب على الجهاز من آخر بيانات محفوظة، فيبقى نافذًا وينتهي في موعده دون اتصال
+  function dayLockEnd(c, now = new Date()) {
+    if (!c || !c.day_lock_at) return null;
+    if (dayStr(new Date(c.day_lock_at)) !== dayStr(now)) return null;
+    const end = new Date(now); end.setHours(24, 0, 0, 0);
+    return end.getTime();
   }
   // لحظة الإيقاف المؤقت الجاري (بالملّي ثانية)، أو null إن لم يوجد أو كان من يوم سابق
   function livePause(c, now = new Date()) {
@@ -602,7 +613,7 @@ const CK = (() => {
   return {
     ytId, ytStart, parseTime, fmtTime, ytThumb, siteUrl, siteHost,
     sb, h, $, toast, run, q, modal, confirmBox, errMsg, dayStr, clock, hm, countdown, ago, WEEKDAYS, KINDS,
-    trackRec, parseUnits, splitUnits, nextPortion, words, computeState, livePause, usedToday, gate, me, fn, subscribe, debounce,
+    trackRec, parseUnits, splitUnits, nextPortion, words, computeState, dayLockEnd, livePause, usedToday, gate, me, fn, subscribe, debounce,
     startRecording, uploadAudio, audioUrl, removeAudio, audioPlayer, recordButton, Chat, famUnread, chatTabs, beep, shuffle,
   };
 })();

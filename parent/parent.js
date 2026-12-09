@@ -321,6 +321,7 @@
     else if (st.reason === 'window') text = `مقفل · انتهى الوقت المسموح وبقي له ${Math.ceil(st.left / 60000)} دقيقة محفوظة`;
     else if (st.reason === 'ready') text = 'مقفل · لديه رصيد لم يبدأه' + (st.inWindow ? '' : st.nextWindow ? ` (يبدؤه بعد ${clock(st.nextWindow.s)})` : ' (خارج الوقت المسموح)');
     else if (st.reason === 'cap') text = 'مقفل · بلغ الحد اليومي للاستخدام';
+    else if (st.reason === 'daylock') text = `مغلق إغلاقًا كاملًا حتى منتصف الليل (بقي ${CK.countdown(st.lockEnd - Date.now()).replace(/:\d\d$/, '')})`;
     else if (st.reason === 'force') text = 'مقفل يدويًا من الوالدين';
     else if (st.reason === 'main') text = 'مقفل · بانتظار إنجاز المهام الرئيسية';
     else text = 'مقفل · لا رصيد وقت حاليًا';
@@ -413,6 +414,26 @@
     }));
   }
 
+  // الإغلاق الكامل: يُقفل جهاز الطفل كله (حتى واجهة رقيب) إلى منتصف الليل، ويعدّه الجهاز تنازليًا دون إنترنت
+  async function dayLock(c) {
+    if (!(await confirmBox(`إغلاق جهاز ${c.name} إغلاقًا كاملًا لبقية اليوم؟ لن يستطيع استعمال أي شيء، حتى المهام والمحادثة، ويُفتح تلقائيًا عند منتصف الليل. ويمكنك فتحه قبل ذلك من الإعدادات.`, 'إغلاق كامل'))) return;
+    run(async () => { await q(sb.from('children').update({ day_lock_at: new Date().toISOString() }).eq('id', c.id)); await reload(); }, 'أُغلق الجهاز لبقية اليوم');
+  }
+  function dayLockCard(c) {
+    const end = CK.dayLockEnd(c);
+    return card('⛔ الإغلاق الكامل لبقية اليوم',
+      h('p', { class: 'small muted' }, 'يُقفل جهاز الطفل كله، حتى واجهة رقيب (المهام والمحادثة والرحلات)، ويظهر له عدّاد تنازلي حتى منتصف الليل يعمل من الجهاز دون إنترنت، ثم يُفتح تلقائيًا.'),
+      end
+        ? h('div', { class: 'col' },
+          h('div', {}, h('span', { class: 'tag bad' }, `مغلق الآن · يُفتح تلقائيًا الساعة ${clock(end)}`)),
+          h('button', { class: 'btn ok', onclick: async () => {
+            if (!(await confirmBox(`فتح الإغلاق الكامل عن جهاز ${c.name} الآن؟ يعود الجهاز إلى وضعه المعتاد (المهام والوقت).`, 'فتح الآن'))) return;
+            run(async () => { await q(sb.from('children').update({ day_lock_at: null }).eq('id', c.id)); await reload(); }, 'فُتح الإغلاق الكامل');
+          } }, '🔓 فتح الإغلاق الكامل الآن'),
+          h('p', { class: 'small muted' }, 'يصل الفتح للجهاز حين يكون متصلًا بالإنترنت.'))
+        : h('button', { class: 'btn bad', onclick: () => dayLock(c) }, '⛔ إغلاق كامل لبقية اليوم'));
+  }
+
   function viewHome(c) {
     const { st, text, cls } = stateLine(c);
     const out = [];
@@ -432,7 +453,11 @@
           const n = h('input', { type: 'number', min: 1, max: 600, value: 45 });
           modal('سماح بمدة محددة', field('عدد الدقائق', n), { okText: 'سماح', onOk: () => allow(c, Math.max(1, Math.min(600, +n.value || 0))) });
         } }, 'مدة أخرى')),
+      st.reason === 'daylock' ? h('div', { class: 'card bad' },
+        h('p', { class: 'small' }, '🔒 الجهاز مغلق إغلاقًا كاملًا حتى منتصف الليل، حتى واجهة رقيب. لا يعمل معه السماح المباشر، ويُفتح تلقائيًا بانتهاء اليوم.'),
+        h('button', { class: 'btn ghost sm', onclick: () => goTab('settings') }, '⚙️ فتحه من الإعدادات')) : null,
       h('div', { class: 'row wrap' },
+        st.reason === 'daylock' ? null : h('button', { class: 'btn bad', onclick: () => dayLock(c) }, '⛔ إغلاق كامل لبقية اليوم'),
         c.force_lock
           ? h('button', { class: 'btn ok', onclick: () => run(async () => { await q(sb.from('children').update({ force_lock: false }).eq('id', c.id)); await reload(); }, 'أُلغي القفل اليدوي') }, '🔓 إلغاء القفل اليدوي')
           : h('button', { class: 'btn bad', onclick: () => run(async () => { await q(sb.from('children').update({ force_lock: true }).eq('id', c.id)); await reload(); }, 'تم قفل الجهاز') }, '🔒 قفل الآن'),
@@ -1017,6 +1042,7 @@
             if (await confirmBox(`حذف ${c.name} وكل مهامه ورسائله نهائيًا؟ لا يمكن التراجع.`, 'حذف نهائي')) run(async () => { await q(sb.from('children').delete().eq('id', c.id)); S.cur = null; await reload(); }, 'تم الحذف');
           } }, 'حذف الطفل'))));
     }
+    if (c) out.push(dayLockCard(c));
     if (S.children.length) out.push(allowAllCard());
     const owner = S.d.members.find((m) => m.user_id === S.me.user_id)?.is_owner;
     const passInput = () => h('input', { type: 'password', maxlength: 72, autocomplete: 'new-password', dir: 'ltr' });
