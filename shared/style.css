@@ -166,6 +166,7 @@ dialog.sheet::backdrop { animation: fade .25s ease; }
 .card.soft { background: var(--pri-soft); box-shadow: none; border-color: transparent; }
 .card.warn { background: var(--warn-soft); box-shadow: none; border-color: transparent; }
 .card.bad { background: var(--bad-soft); box-shadow: none; border-color: transparent; }
+.card.ok { background: var(--ok-soft); box-shadow: none; border-color: transparent; }
 .item { display: flex; gap: 10px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
 .item:first-child { border-top: 0; padding-top: 0; } .item:last-child { padding-bottom: 0; }
 .tag { display: inline-block; padding: 1px 10px; border-radius: 99px; font-size: .74rem; font-weight: 700; background: var(--fill); color: var(--ink); white-space: nowrap; }
@@ -308,6 +309,13 @@ dialog .df { padding: 12px 20px; display: flex; gap: 10px; justify-content: flex
 .appicon img, .appicon .ph { width: 60px; height: 60px; border-radius: 18px; box-shadow: var(--shadow); background: var(--card); display: grid; place-items: center; font-size: 1.8rem; }
 .appicon span { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portion { background: var(--paper); border: 1.5px solid var(--paper-line); border-radius: 16px; padding: 14px; font-size: 1.25rem; line-height: 2.2; white-space: pre-line; font-family: "Amiri", "Traditional Arabic", "Noto Naskh Arabic", "Segoe UI", serif; }
+.tw-box { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+/* التسميع الآلي: الكلمة مخفية (مربع) حتى تُقرأ، ثم تظهر؛ وتُلوَّن المشتبهة والخاطئة */
+.tw { color: transparent; background: var(--paper-line); border-radius: 6px; padding: 0 4px; transition: color .25s, background .25s; }
+.tw.on { color: inherit; background: transparent; }
+.tw.warn { background: var(--warn-soft); }
+.tw.bad { color: var(--bad); background: var(--bad-soft); }
+.tw-ayah { color: var(--pri); font-size: .9em; }
 .reading { font-size: 1.1rem; line-height: 2.05; white-space: pre-line; }
 .opt { display: block; width: 100%; text-align: start; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--field); cursor: pointer; margin-top: 8px; font-weight: 700; transition: border-color .2s, background .2s, transform .12s; }
 .opt:active { transform: scale(.99); }

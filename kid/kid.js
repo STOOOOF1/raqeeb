@@ -70,6 +70,13 @@
         d.child.paused_at = null;
         continue;
       }
+      if (op.type === 'hifz') { // تسميع أجازه المصحح الآلي: رصيد جاهز وتقدّم في المهمة
+        if (d.grants.some((g) => g.id === op.id) || op.rejected) continue;
+        d.subs.unshift({ id: op.id, task_id: op.task, kind: 'quran', day: op.day, status: 'approved', auto: true });
+        d.grants.push({ id: op.id, source: 'task', status: 'ready', title: op.title, task_id: op.task, minutes: op.minutes, breaks_done: 0 });
+        d.tasks = d.tasks.map((t) => (t.id === op.task ? { ...t, progress: Math.max(t.progress, op.to) } : t));
+        continue;
+      }
       if (op.type === 'quick') {
         if (d.grants.some((g) => g.id === op.id) || op.rejected) continue;
         d.subs.unshift({ id: op.id, task_id: op.task, kind: op.kind, day: op.day, status: 'approved' });
@@ -92,6 +99,7 @@
     flushing = (async () => {
       for (const op of S.ops.filter((o) => !o.sentAt)) {
         const r = op.type === 'quick' ? await sb.rpc('claim_quick', { p_task: op.task, p_day: op.day, p_id: op.id })
+          : op.type === 'hifz' ? await sb.rpc('claim_hifz', { p_task: op.task, p_day: op.day, p_from: op.from, p_to: op.to, p_id: op.id })
           : op.type === 'start' ? await sb.rpc('start_grant', { p_id: op.grant, p_start: op.start })
             : op.type === 'pause' || op.type === 'resume' ? await sb.rpc('pause_time', { p_pause: op.type === 'pause', p_at: op.at, p_op: op.id })
               : await sb.rpc('break_done', { p_id: op.grant, p_secs: op.secs, p_op: op.id });
@@ -753,40 +761,129 @@
   }
 
   // ---- الحفظ والتسميع ----
+  // القرآن: إن عُرف المقطع في المصحف وجُهّز المصحح الآلي (CKTasmee) تظهر الكلمات عند قراءتها وتُلوَّن الأخطاء؛
+  // بلا أخطاء مؤكدة تُتاح المكافأة فورًا (claim_hifz)، وإلا يعيد أو يعترض فيُرسل تسجيله لوالديه مع التنبيهات.
+  // المتون، أو تعذّر المصحح: تسجيل يُرسل لوالديه كما كان.
   function openHifz(t) {
     const p = CK.nextPortion(t);
     const body = openOverlay(KINDS[t.kind].ic + ' ' + t.title);
+    const el = S.overlay, alive = () => S.overlay === el;
     const portion = h('div', { class: 'portion' }, p.text);
     const stage = h('div', { class: 'col' });
     const unitW = t.kind === 'quran' ? 'الآيات' : t.split === 'sentence' ? 'الجمل' : 'الأبيات';
     const label = p.sec ? `${p.sec}: ${unitW} ${p.secFrom} إلى ${p.secTo}` : `${unitW} ${p.from + 1} إلى ${p.to}`;
-    const recite = () => {
+    const autoGrant = S.d.child?.auto_hifz !== false;
+    const note = h('p', { class: 'small muted hidden' });
+    const say = (txt) => { note.textContent = txt; note.classList.toggle('hidden', !txt); };
+    // تجهيز المصحح في الخلفية أثناء الحفظ
+    const A = { ref: null, list: null, tilawa: null, state: 'off' };
+    if (t.kind === 'quran' && window.CKTasmee) {
+      A.state = 'loading';
+      (async () => {
+        A.ref = await CKTasmee.match(p.units.slice(p.from, p.to));
+        if (!A.ref) { A.state = 'off'; return; }
+        A.list = await CKTasmee.words(A.ref);
+        if (alive()) say('⏳ تجهيز المصحح الآلي…');
+        const stages = { model: 'تنزيل المصحح الآلي (أول مرة فقط)', reference: 'تنزيل المصحف', warmup: 'تشغيل المصحح' };
+        A.tilawa = await CKTasmee.engine((pr) => alive() && say(`⏳ ${stages[pr.stage] || ''}… ${Math.round(pr.fraction * 100)}%`));
+        A.state = 'ready';
+        if (alive()) { say('✓ المصحح الآلي جاهز: سمِّع وستظهر كل كلمة عند قراءتها.'); if (stage.dataset.mode === 'wait') recite(); }
+      })().catch(() => {
+        A.state = 'failed';
+        if (!alive()) return;
+        if (A.ref) say('تعذّر تجهيز المصحح الآلي (يحتاج إنترنت أول مرة). سمِّع وأرسل تسميعك لوالديك.');
+        if (stage.dataset.mode === 'wait') manual();
+      });
+    }
+
+    const manual = () => {
+      stage.dataset.mode = 'manual';
       portion.classList.add('hidden');
       stage.replaceChildren(
         h('p', { class: 'center' }, 'النص مخفي الآن. اضغط تسجيل وسمِّع ما حفظت.'),
         CK.recordButton((blob) => review(blob), '🎤 ابدأ التسميع'),
         h('button', { class: 'btn plain block', onclick: memorize }, '👁 إظهار النص للمراجعة'));
     };
-    const review = (blob) => {
+    const recite = () => {
+      if (A.state === 'loading') { // ينتظر المصحح، أو يسمّع دونه
+        stage.dataset.mode = 'wait';
+        portion.classList.add('hidden');
+        return stage.replaceChildren(h('p', { class: 'center' }, '⏳ لحظة، نجهّز المصحح الآلي…'),
+          h('button', { class: 'btn plain block', onclick: manual }, 'تسميع دون تصحيح آلي'),
+          h('button', { class: 'btn plain block', onclick: memorize }, '👁 إظهار النص للمراجعة'));
+      }
+      if (A.state !== 'ready') return manual();
+      stage.dataset.mode = 'auto';
+      portion.classList.add('hidden');
+      const words = h('div', { class: 'portion tw-box' });
+      const clockEl = h('span', { class: 'rec hidden' }, h('i'), h('span', {}, '0:00'));
+      const start = h('button', { class: 'btn big block' }, '🎤 ابدأ التسميع');
+      const fin = h('button', { class: 'btn big ok block hidden' }, '⏹ انتهيت');
+      const plain = h('button', { class: 'btn plain block', onclick: manual }, 'تسميع دون تصحيح آلي');
+      const peek = h('button', { class: 'btn plain block', onclick: memorize }, '👁 إظهار النص للمراجعة');
+      let ctl = null;
+      start.onclick = () => {
+        try {
+          ctl = CKTasmee.reciter(A.tilawa, A.ref, A.list, {
+            wordsEl: words,
+            onTick: (sec) => { clockEl.lastChild.textContent = CK.countdown(sec * 1000); },
+            onEnd: (r) => alive() && result(r),
+            onAbort: (err) => { if (!alive()) return; if (err) toast('اسمح باستخدام الميكروفون أولًا'); recite(); },
+          });
+        } catch { return toast('تعذّر فتح الميكروفون'); }
+        for (const x of [start, plain, peek]) x.classList.add('hidden');
+        fin.classList.remove('hidden'); clockEl.classList.remove('hidden');
+      };
+      fin.onclick = () => { fin.disabled = true; fin.textContent = 'جارٍ التصحيح…'; ctl?.finish(); };
+      // الكلمات مربعات فارغة حتى يبدأ
+      CKTasmee.paint(words, A.list);
+      stage.replaceChildren(h('p', { class: 'center' }, 'النص مخفي. اضغط ابدأ ثم سمِّع، وستظهر كل كلمة عند قراءتها.'), clockEl, words, start, fin, plain, peek);
+    };
+    const result = ({ pass, full, mistakes, blob }) => {
+      if (pass && autoGrant) {
+        pushOp({ type: 'hifz', task: t.id, title: t.title, minutes: t.reward_min, day: today(), from: p.from, to: p.to });
+        stage.replaceChildren(h('div', { class: 'card ok center' }, h('h2', {}, 'أحسنت! 🌟'),
+          h('p', {}, `قراءة صحيحة، كسبت ${t.reward_min} دقيقة وأُضيفت لرصيدك.`)),
+        h('button', { class: 'btn big block', onclick: () => { closeOverlay(); S.tab = 'home'; render(); } }, 'رائع'));
+        return;
+      }
+      if (pass) { // الإجازة الآلية موقوفة: يُرسل لوالديه مع شهادة المصحح
+        stage.replaceChildren(h('div', { class: 'card ok' }, h('b', {}, '✓ لم يجد المصحح أخطاء'), h('p', { class: 'small' }, 'أرسل تسميعك لوالديك ليجيزوه.')));
+        if (blob) return review(blob, { mistakes: [], full: true }, true);
+        return;
+      }
+      const lines = mistakes.map((m) => h('li', {}, `الآية ${m.ayah}: «${m.text}» — ${CKTasmee.ERR[m.cls] || m.cls}`));
+      stage.replaceChildren(h('div', { class: 'card bad' }, h('b', {}, mistakes.length ? 'وجد المصحح ما يحتاج مراجعة' : 'لم تُكمل المقطع إلى آخره'),
+        lines.length ? h('ul', { class: 'small' }, lines) : null,
+        mistakes.length && !full ? h('p', { class: 'small' }, 'ولم تُكمل المقطع إلى آخره.') : null),
+      h('button', { class: 'btn big block', onclick: recite }, '↺ أعيد المحاولة'),
+      h('button', { class: 'btn plain block', onclick: memorize }, '👁 أراجع النص'),
+      blob ? h('button', { class: 'btn ghost block', onclick: () => review(blob, { mistakes, full }) }, '🙋 قراءتي صحيحة، أرسلها لوالديّ') : null);
+    };
+    // check: تنبيهات المصحح الآلي ترافق التسجيل عند الاعتراض
+    const review = (blob, check, keep) => {
       const send = h('button', { class: 'btn big ok block', onclick: async () => {
         send.disabled = true; send.textContent = 'جارٍ الإرسال…';
         const ok = await run(async () => {
           const path = await CK.uploadAudio(blob, S.me.family_id, S.me.child_id);
           await q(sb.from('submissions').insert({ family_id: S.me.family_id, child_id: S.me.child_id, task_id: t.id, kind: t.kind, day: today(),
-            audio_path: path, portion: (p.sec ? p.sec + ' — ' : '') + p.text, units_from: p.from, units_to: p.to }));
+            audio_path: path, portion: (p.sec ? p.sec + ' — ' : '') + p.text, units_from: p.from, units_to: p.to, auto_check: check }));
           await reload(true);
         }, 'أُرسل تسميعك لوالديك، انتظر إجازتهم 🌟');
         if (ok) closeOverlay(); else { send.disabled = false; send.textContent = '📤 إرسال لوالديّ'; }
       } }, '📤 إرسال لوالديّ');
-      stage.replaceChildren(h('p', { class: 'center' }, 'استمع لتسجيلك ثم أرسله:'),
+      const parts = [h('p', { class: 'center' }, 'استمع لتسجيلك ثم أرسله:'),
         h('audio', { controls: true, src: URL.createObjectURL(blob), style: 'width:100%' }), send,
-        h('button', { class: 'btn plain block', onclick: recite }, '↺ إعادة التسجيل'));
+        h('button', { class: 'btn plain block', onclick: recite }, '↺ إعادة التسجيل')];
+      if (keep) stage.append(...parts); else stage.replaceChildren(...parts);
     };
     const memorize = () => {
+      stage.dataset.mode = 'memorize';
       portion.classList.remove('hidden');
       stage.replaceChildren(h('button', { class: 'btn big block', onclick: recite }, 'حفظتها، أريد التسميع'));
     };
-    body.append(h('div', { class: 'card soft' }, h('b', {}, label), h('p', { class: 'small' }, `احفظها جيدًا، ثم سمِّعها بصوتك لتكسب ${t.reward_min} دقيقة بعد إجازة والديك.`)), portion, stage);
+    body.append(h('div', { class: 'card soft' }, h('b', {}, label), h('p', { class: 'small' }, `احفظها جيدًا، ثم سمِّعها بصوتك لتكسب ${t.reward_min} دقيقة` +
+      (t.kind === 'quran' && autoGrant ? '.' : ' بعد إجازة والديك.')), note), portion, stage);
     memorize();
   }
 

@@ -135,7 +135,22 @@ const TPL = (() => {
           h('div', { class: 'col', style: 'margin-top:8px' }, vb.el,
             h('b', {}, 'الأسئلة على المقطع (يُفضّل أكثر من عدد أسئلة الاختبار لتتغير عند الإعادة)'), qe.el, field('عدد أسئلة كل اختبار', f.quiz))));
     }
-    if (kind === 'quran') body.push(field('الآيات (كل آية في سطر)', f.body), secHint, field('أقصى عدد آيات في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
+    // التسميع الآلي: هل عُرفت الآيات في المصحف؟ (الآيات غير المعروفة تُرسل للوالد كالمعتاد)
+    const autoInfo = h('div', { class: 'small muted' });
+    const updAuto = CK.debounce(async () => {
+      if (!window.CKTasmee) return;
+      const lines = CK.parseUnits(f.body.value, 'line').map((u) => u.text);
+      if (!lines.length) { autoInfo.textContent = ''; return; }
+      try {
+        const { known, total } = await CKTasmee.coverage(lines);
+        autoInfo.textContent = known === total ? '✓ عُرفت كل الآيات في المصحف: يُصحَّح تسميعها آليًا على جهاز الطفل.'
+          : `عُرفت ${known} من ${total} آية في المصحف. ما لم يُعرف (لاختلاف النص أو آية مقسّمة على سطرين) يُرسل لك تسميعه للمراجعة كالمعتاد.`;
+      } catch { autoInfo.textContent = ''; }
+    }, 500);
+    if (kind === 'quran') {
+      body.push(field('الآيات (كل آية في سطر)', f.body), secHint, autoInfo, field('أقصى عدد آيات في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
+      f.body.addEventListener('input', updAuto); updAuto();
+    }
     if (kind === 'matn') body.push(field('نوع المتن', f.split), field('نص المتن', f.body), secHint, field('أقصى عدد أبيات أو جمل في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
     if (kind === 'chore') body.push(field('وصف المهمة (اختياري)', f.body));
     if (kind === 'draw') {
