@@ -147,8 +147,27 @@ const TPL = (() => {
           : `عُرفت ${known} من ${total} آية في المصحف. ما لم يُعرف (لاختلاف النص أو آية مقسّمة على سطرين) يُرسل لك تسميعه للمراجعة كالمعتاد.`;
       } catch { autoInfo.textContent = ''; }
     }, 500);
+    // إدراج آيات من المصحف مباشرة (بدل لصقها): سورة ومن آية إلى آية
+    const pick = () => {
+      if (!window.CKTasmee) return null;
+      const sel = h('select', {}, CKTasmee.SURAHS.map((n, i) => h('option', { value: i + 1 }, `${i + 1}. ${n}`)));
+      const from = h('input', { type: 'number', min: 1, value: 1, style: 'width:80px' });
+      const to = h('input', { type: 'number', min: 1, value: 7, style: 'width:80px' });
+      sel.onchange = async () => { const n = await CKTasmee.ayahCount(+sel.value); from.value = 1; to.value = n; from.max = to.max = n; };
+      sel.onchange();
+      const add = h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+        const txt = await CKTasmee.passageText(+sel.value, +from.value || 1, +to.value || 1);
+        f.body.value = (f.body.value.trim() ? f.body.value.trim() + '\n' : '') + txt;
+        f.body.dispatchEvent(new Event('input'));
+      } }, '➕ إدراج');
+      return h('details', { class: 'qbox', open: !t.body },
+        h('summary', {}, h('b', {}, '📖 إدراج آيات من المصحف')),
+        h('div', { class: 'col', style: 'margin-top:8px' }, field('السورة', sel),
+          h('div', { class: 'row' }, h('span', {}, 'من آية'), from, h('span', {}, 'إلى'), to, add),
+          h('div', { class: 'small muted' }, 'تُضاف الآيات إلى آخر النص بعنوان السورة، ويُصحَّح تسميعها آليًا. يمكنك إدراج أكثر من سورة.')));
+    };
     if (kind === 'quran') {
-      body.push(field('الآيات (كل آية في سطر)', f.body), secHint, autoInfo, field('أقصى عدد آيات في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
+      body.push(...[pick()].filter(Boolean), field('الآيات (كل آية في سطر)', f.body), secHint, autoInfo, field('أقصى عدد آيات في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
       f.body.addEventListener('input', updAuto); updAuto();
     }
     if (kind === 'matn') body.push(field('نوع المتن', f.split), field('نص المتن', f.body), secHint, field('أقصى عدد أبيات أو جمل في الجلسة', f.unit), field('حد الكلمات في الجلسة (0 = بلا حد)', f.words), info);
