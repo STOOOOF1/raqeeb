@@ -191,6 +191,7 @@
       children.forEach(capAlert);
       if (!cur()) { S.cur = children[0]?.id || null; }
       const apps = !S.cur ? [] : S.cur === guess ? await appsP : await q(sb.from('apps').select('*').eq('child_id', S.cur).order('label'));
+      if (S.cur) appsCache[S.cur] = apps;
       S.d = { members, schedules, apps, yt, sites, tasks, subs, grants, breaks, templates, penalties, trips, tripAnswers };
       S.unread = {};
       for (const m of unread) S.unread[m.child_id] = (S.unread[m.child_id] || 0) + 1;
@@ -286,9 +287,26 @@
     reloadSoon();
   }
 
+  // التبديل بين الأطفال فوري: بيانات كل الأطفال محمّلة أصلًا، والذي يخص الطفل وحده هو قائمة تطبيقاته فقط.
+  // (كان التبديل ينتظر إعادة جلب 16 جدولًا قبل أن يتغير شيء على الشاشة)
+  const appsCache = {};
   function setChild(id) {
+    if (id === S.cur) return;
     S.cur = id; localStorage.setItem('ck-cur', id);
-    S.chat = null; reload();
+    S.chat = null;
+    S.d.apps = appsCache[id] || [];
+    // حقل كتابة مفتوح يمنع render من رسم الطفل الجديد (وفي سفاري لا يأخذ الزر التركيز عند الضغط)
+    if (mainEl.contains(document.activeElement)) document.activeElement.blur();
+    render();
+    chipsEl.querySelector('.chip.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    loadApps(id);
+  }
+  async function loadApps(id) {
+    try {
+      const apps = await q(sb.from('apps').select('*').eq('child_id', id).order('label'));
+      appsCache[id] = apps;
+      if (S.cur === id) { S.d.apps = apps; if (S.tab === 'apps') render(); }
+    } catch (e) { toast(CK.errMsg(e)); }
   }
 
   function drawChrome() {
