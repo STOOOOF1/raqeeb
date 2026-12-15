@@ -314,6 +314,11 @@
       if (p.new.status === 'approved') { CK.beep(); toast('🎉 أجاز والداك مهمتك'); N.toast('🎉 أجاز والداك مهمتك'); }
       if (p.new.status === 'rejected') toast('طُلب منك إعادة المهمة');
     }
+    // صدى نبضة هذا الجهاز نفسه (كل دقيقة): يُدمج في الذاكرة بدل إعادة تحميل 14 جدولًا
+    if (p.table === 'children' && p.eventType === 'UPDATE' && p.new && S.raw?.child && CK.quietChildUpdate(S.raw.child, p.new)) {
+      CK.mergeQuiet(S.raw.child, p.new); if (S.d.child) CK.mergeQuiet(S.d.child, p.new);
+      return;
+    }
     reloadSoon();
   }
 

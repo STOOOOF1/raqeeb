@@ -293,6 +293,27 @@ const CK = (() => {
       .subscribe();
     return () => sb.removeChannel(ch);
   }
+  // تحديث «هادئ» لصف طفل: لم يتغير فيه إلا ما يرسله جهازه دوريًا (النبضة كل دقيقة ووقت الاستخدام).
+  // هذا لا يحتاج إعادة جلب كل البيانات، فيكفي دمج الحقول في الذاكرة.
+  // أي فرق آخر، أو صف غير معروف، يعني تحميلًا كاملًا كما كان (الخطأ هنا لا يكلف إلا طلبًا زائدًا).
+  const QUIET_CHILD = new Set(['last_seen', 'device_info', 'usage_day', 'usage_secs', 'usage_alert_day', 'updated_at']);
+  const TS_RE = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;
+  const norm = (v) => {
+    if (v == null) return null;
+    if (typeof v === 'string' && TS_RE.test(v)) { const t = Date.parse(v.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')); return isNaN(t) ? v : t; }
+    if (typeof v === 'object') return JSON.stringify(v, Object.keys(v).sort());
+    return v;
+  };
+  function quietChildUpdate(prev, next) {
+    if (!prev || !next || prev.id !== next.id) return false;
+    for (const k of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+      if (QUIET_CHILD.has(k)) continue;
+      if (!(k in next)) continue; // عمود لم يصل في الحمولة: لا نحكم بتغيّره
+      if (norm(prev[k]) !== norm(next[k])) return false;
+    }
+    return true;
+  }
+  const mergeQuiet = (row, next) => { for (const k of QUIET_CHILD) if (k in next) row[k] = next[k]; return row; };
   function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   // ---------- الصوت ----------
@@ -613,7 +634,7 @@ const CK = (() => {
   return {
     ytId, ytStart, parseTime, fmtTime, ytThumb, siteUrl, siteHost,
     sb, h, $, toast, run, q, modal, confirmBox, errMsg, dayStr, clock, hm, countdown, ago, WEEKDAYS, KINDS,
-    trackRec, parseUnits, splitUnits, nextPortion, words, computeState, dayLockEnd, livePause, usedToday, gate, me, fn, subscribe, debounce,
+    trackRec, parseUnits, splitUnits, nextPortion, words, computeState, dayLockEnd, livePause, usedToday, gate, me, fn, subscribe, debounce, quietChildUpdate, mergeQuiet,
     startRecording, uploadAudio, audioUrl, removeAudio, audioPlayer, recordButton, Chat, famUnread, chatTabs, beep, shuffle,
   };
 })();
