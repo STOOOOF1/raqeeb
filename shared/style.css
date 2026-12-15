@@ -222,6 +222,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--pri); }
 .chip:active { transform: scale(.96); }
 .chip.on { background: var(--pri); border-color: var(--pri); color: var(--pri-ink); box-shadow: 0 3px 10px color-mix(in srgb, var(--pri) 30%, transparent); }
 .chip.add { border-style: dashed; color: var(--muted); }
+/* شريط الأطفال أعلى تطبيق الوالدين: أزرار أكبر للمس، وتمرير يستقر على الطفل */
+body:not(.kid) .top .chips { scroll-snap-type: x proximity; }
+body:not(.kid) .top .chips .chip { padding: 8px 18px; min-height: 40px; scroll-snap-align: center; }
 
 /* ================= النوافذ ================= */
 dialog { border: 0; border-radius: 22px; padding: 0; width: min(94vw, 560px); max-height: 90dvh; box-shadow: var(--shadow-lg); color: var(--ink); background: var(--card); animation: dlg .26s var(--ease); }
