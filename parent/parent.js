@@ -14,6 +14,14 @@
   const card = (title, ...kids) => h('div', { class: 'card' }, title ? h('h2', {}, title) : null, kids);
   const field = (label, input) => h('label', { class: 'f' }, label, input);
 
+  // عامل الخدمة: يحفظ ملفات التطبيق ليفتح فورًا (ويستقبل الإشعارات)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.type === 'ck-update') toast('🔄 يتوفر تحديث جديد، يظهر عند فتح التطبيق مرة أخرى');
+    });
+  }
+
   // ================= الدخول =================
   async function boot() {
     try { S.me = await CK.me(); } catch (e) { console.error(e); }
@@ -158,6 +166,10 @@
       const fam = S.me.family_id;
       const since = CK.dayStr(new Date(Date.now() - 2 * 864e5));
       const nowIso = new Date().toISOString();
+      // قائمة تطبيقات الطفل المختار تُجلب مع البقية لا بعدها (تُعاد فقط إن تغيّر الطفل المختار)
+      const guess = S.cur;
+      const appsP = guess ? q(sb.from('apps').select('*').eq('child_id', guess).order('label')) : Promise.resolve([]);
+      appsP.catch(() => {});
       const [family, children, members, schedules, yt, sites, tasks, subs, grants, breaks, unread, templates, penalties, trips, tripAnswers] = await Promise.all([
         q(sb.from('families').select('id,name').eq('id', fam).single()),
         q(sb.from('children').select('*').order('created_at')),
@@ -178,7 +190,7 @@
       S.family = family; S.children = children;
       children.forEach(capAlert);
       if (!cur()) { S.cur = children[0]?.id || null; }
-      const apps = S.cur ? await q(sb.from('apps').select('*').eq('child_id', S.cur).order('label')) : [];
+      const apps = !S.cur ? [] : S.cur === guess ? await appsP : await q(sb.from('apps').select('*').eq('child_id', S.cur).order('label'));
       S.d = { members, schedules, apps, yt, sites, tasks, subs, grants, breaks, templates, penalties, trips, tripAnswers };
       S.unread = {};
       for (const m of unread) S.unread[m.child_id] = (S.unread[m.child_id] || 0) + 1;
@@ -265,6 +277,11 @@
     if (p.table === 'submissions' && p.eventType === 'INSERT' && p.new.auto) {
       const c = S.children.find((x) => x.id === p.new.child_id);
       notify('✅ ' + (c?.name || 'الطفل') + ' سمّع بلا أخطاء', 'أُجيز آليًا');
+    }
+    // نبضة جهاز الطفل (كل دقيقة لكل طفل): تُدمج في الذاكرة بدل إعادة جلب 16 جدولًا
+    if (p.table === 'children' && p.eventType === 'UPDATE' && p.new) {
+      const c = S.children.find((x) => x.id === p.new.id);
+      if (CK.quietChildUpdate(c, p.new)) { CK.mergeQuiet(c, p.new); capAlert(c); return; }
     }
     reloadSoon();
   }
