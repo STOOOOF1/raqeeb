@@ -454,6 +454,43 @@
     if (!(await confirmBox(`إغلاق جهاز ${c.name} إغلاقًا كاملًا لبقية اليوم؟ لن يستطيع استعمال أي شيء، حتى المهام والمحادثة، ويُفتح تلقائيًا عند منتصف الليل. ويمكنك فتحه قبل ذلك من الإعدادات.`, 'إغلاق كامل'))) return;
     run(async () => { await q(sb.from('children').update({ day_lock_at: new Date().toISOString() }).eq('id', c.id)); await reload(); }, 'أُغلق الجهاز لبقية اليوم');
   }
+  // صوت جهاز الطفل (صوت الوسائط): ضبط فوري، وتثبيت يمنع الطفل من تغييره، وحد أعلى. ينفّذه Volume.kt على الجهاز
+  function volumeCard(c) {
+    const save = (patch, msg) => run(async () => { await q(sb.from('children').update(patch).eq('id', c.id)); await reload(); }, msg);
+    const pct = (v) => (v == null ? '—' : v + '%');
+    const lvl = c.volume_level ?? c.device_info?.volume ?? 50;
+    const range = (value, label) => {
+      const out = h('b', { style: 'min-width:3.2em;text-align:center' }, pct(value));
+      const r = h('input', { type: 'range', min: 0, max: 100, step: 5, value, class: 'grow', style: 'accent-color:var(--pri)', 'aria-label': label,
+        oninput: (e) => { out.textContent = pct(+e.target.value); } });
+      return { r, row: h('div', { class: 'row', style: 'gap:10px;align-items:center' }, h('span', {}, '🔈'), r, h('span', {}, '🔊'), out) };
+    };
+    const set = range(lvl, 'مستوى الصوت');
+    const cap = range(c.volume_max ?? 100, 'أعلى مستوى مسموح');
+    cap.r.onchange = (e) => save({ volume_max: +e.target.value }, +e.target.value >= 100 ? 'أُلغي الحد الأعلى للصوت' : 'حُدّد أعلى مستوى للصوت ' + e.target.value + '%');
+    const setNow = (v) => save({ volume_level: v, volume_set_at: new Date().toISOString() }, v === 0 ? 'كُتم صوت الجهاز' : 'ضُبط الصوت على ' + v + '%');
+    const now = c.device_info?.volume;
+    const native = c.paired_at && c.device_info?.native;
+    return card('🔊 صوت الجهاز',
+      h('p', { class: 'small muted' }, 'صوت المقاطع والألعاب والتطبيقات على جهاز ' + c.name + '. يصل الجهاز فورًا ولو كان داخل تطبيق آخر.'),
+      native && now == null ? h('div', { class: 'card bad' }, h('p', { class: 'small' }, '⚠️ تطبيق رقيب على جهاز الطفل قديم لا يدعم التحكم بالصوت. حدّثه من إعدادات جهاز الطفل.')) : null,
+      now != null ? h('div', { class: 'row between' }, h('span', {}, 'الصوت الآن على الجهاز'), h('b', {}, pct(now) + (c.last_seen ? ' · ' + CK.ago(c.last_seen) : ''))) : null,
+      set.row,
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn', onclick: () => setNow(+set.r.value) }, 'اضبط الصوت الآن'),
+        h('button', { class: 'btn ghost', onclick: () => { set.r.value = 0; setNow(0); } }, '🔇 كتم')),
+      h('label', { class: 'switch' }, h('div', {}, 'تثبيت الصوت على هذا المستوى',
+        h('div', { class: 'small muted' }, 'لا يستطيع ' + c.name + ' رفعه أو خفضه بأزرار الجهاز؛ يعود فورًا إلى ما حددته.')),
+        h('input', { type: 'checkbox', checked: !!c.volume_locked, onchange: (e) => {
+          const on = e.target.checked;
+          save(on ? { volume_locked: true, volume_level: +set.r.value, volume_set_at: new Date().toISOString() } : { volume_locked: false },
+            on ? 'ثُبّت الصوت على ' + set.r.value + '%' : 'أُلغي تثبيت الصوت');
+        } })),
+      h('h2', { style: 'margin-top:8px;font-size:1rem' }, 'أعلى مستوى مسموح'),
+      cap.row,
+      h('p', { class: 'small muted' }, (c.volume_max ?? 100) >= 100 ? 'بلا حد: يرفعه الطفل كما يشاء.' : `لا يتجاوز الصوت ${c.volume_max}% مهما رفعه الطفل.`));
+  }
+
   function dayLockCard(c) {
     const end = CK.dayLockEnd(c);
     return card('⛔ الإغلاق الكامل لبقية اليوم',
@@ -504,6 +541,7 @@
         h('button', { class: 'btn bad', onclick: () => penalize(c, 15) }, '⛔ عقوبة ربع ساعة'),
         h('button', { class: 'btn bad', onclick: () => penalize(c, 30) }, '⛔ عقوبة نصف ساعة'))));
     out.push(penaltiesCard(c));
+    if (c.paired_at) out.push(volumeCard(c));
 
     const pending = S.d.subs.filter((s) => s.status === 'pending');
     out.push(card(`بانتظار مراجعتك (${pending.length})`,

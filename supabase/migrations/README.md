@@ -7,3 +7,4 @@
 - `20261201_main_pending_per_day.sql` (2026-12-01): قيد الطلب المعلّق للمهام الرئيسية صار لكل يوم (`submissions_one_pending_main` على `task_id, day`)، فلا يمنع طلبٌ معلّق من الأمس طلبَ اليوم. بقية الأنواع على `submissions_one_pending` كما كانت.
 - `20261201_expire_main_submissions.sql` (2026-12-01): حالة جديدة `expired` للطلبات، ودالة `expire_main_submissions()` تغلق طلبات المهام الرئيسية المعلّقة من الأيام السابقة، تشغّلها مهمة pg_cron `expire-main-submissions` عند منتصف الليل بتوقيت الرياض (ومرة بعده بساعة).
 - `20261203_day_lock.sql` (2026-12-03): عمود `children.day_lock_at` للإغلاق الكامل لبقية اليوم (يُقفل الجهاز وواجهة رقيب حتى منتصف الليل، ويفتحه الوالد من الإعدادات).
+- `20261217_volume_control.sql` (2026-12-17): أعمدة صوت جهاز الطفل في `children`: `volume_level` و`volume_set_at` («اضبط الآن»)، و`volume_locked` (تثبيت)، و`volume_max` (أعلى مستوى). ينفّذها `Volume.kt`.

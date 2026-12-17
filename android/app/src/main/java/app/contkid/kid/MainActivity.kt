@@ -93,6 +93,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
         Guard.start(this)
+        Volume.resume(this)
     }
 
     override fun onResume() {
@@ -230,6 +231,12 @@ class MainActivity : Activity() {
             }
         }
 
+        /** صوت الجهاز بأمر الوالدين: أعمدة volume_* من صف الطفل (Volume.kt) */
+        @JavascriptInterface
+        fun setVolume(json: String) {
+            runCatching { Volume.configure(this@MainActivity, JSONObject(json)) }
+        }
+
         /** إعدادات الواي فاي في النظام: فقط حين لا يكون التطبيق مالك الجهاز (فلا قفل أصلًا).
          *  مع القفل لا تُفتح لأنها في بعض الأجهزة (شاومي) تفتح تطبيق الإعدادات كله؛ تُستعمل wifi* بدلها */
         @JavascriptInterface
@@ -270,6 +277,7 @@ class MainActivity : Activity() {
             .put("model", Build.MANUFACTURER + " " + Build.MODEL)
             .put("android", Build.VERSION.RELEASE)
             .put("version", BuildConfig.VERSION_NAME)
+            .put("volume", Volume.percent(this@MainActivity))
             .toString()
 
         @JavascriptInterface
