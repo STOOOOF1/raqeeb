@@ -24,6 +24,13 @@
     screen: () => { try { return B && B.screen ? JSON.parse(B.screen()) : null; } catch { return null; } },
     // رمز الربط القادم مع التجهيز برمز QR (clear=true بعد نجاح الربط)
     pairCode: (clear) => { try { return B && B.pairCode ? B.pairCode(!!clear) : ''; } catch { return ''; } },
+    // صوت الجهاز بأمر الوالدين (Volume.kt): يُرسل فقط عند تغيّر الإعدادات
+    volume: (c) => {
+      if (!B || !B.setVolume || !c || !('volume_max' in c)) return;
+      const v = { volume_level: c.volume_level, volume_set_at: c.volume_set_at, volume_locked: !!c.volume_locked, volume_max: c.volume_max };
+      const sig = JSON.stringify(v);
+      if (sig !== N.volSig) { N.volSig = sig; try { B.setVolume(sig); } catch { /* إصدار قديم */ } }
+    },
   };
 
   const load = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } };
@@ -122,7 +129,7 @@
     try { S.me = await CK.me(); } catch (e) {
       // بلا اتصال: نعمل من النسخة المحفوظة إن وجدت
       const cache = localStorage.getItem('ck-kid-cache');
-      if (cache) { const c = JSON.parse(cache); S.me = c.me; S.raw = c.d; applyOps(); return start(true); }
+      if (cache) { const c = JSON.parse(cache); S.me = c.me; S.raw = c.d; N.volume(S.raw.child); applyOps(); return start(true); }
     }
     if (!S.me || S.me.role !== 'child') return pairScreen();
     start(false);
@@ -236,6 +243,7 @@
       if (Math.abs(S.offset) < 5000) S.offset = 0;
       S.raw = { child, schedules, apps, yt, sites, tasks, subs, grants, breaks, penalties, trips, tripAnswers };
       checkUsageReset(child);
+      N.volume(child);
       // العمليات المُرسلة قبل هذا التحميل صارت ضمن بيانات الخادم
       S.ops = S.ops.filter((o) => !(o.sentAt && o.sentAt < fetchedAt)); save('ck-ops', S.ops);
       applyOps();

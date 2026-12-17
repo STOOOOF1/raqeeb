@@ -86,6 +86,7 @@ class Guard : Service() {
         super.onCreate()
         running = this
         goForeground()
+        Volume.resume(this)
         onConfig()
     }
 
@@ -233,6 +234,7 @@ class Guard : Service() {
             val sig = sigOf(record)
             if (sig == childSig) return // نبضة أو إبلاغ استخدام: لا شيء يخص القفل
             childSig = sig
+            Volume.configure(this, record) // صوت الجهاز بأمر الوالدين: يُطبَّق فورًا ولو كانت الواجهة متوقفة
             // قفل يدوي من الوالدين: يُطبَّق فورًا دون انتظار الواجهة
             if ((record.optBoolean("force_lock", false) || dayLocked(record)) && Policy.kiosk(this)) Policy.lockNow(this)
         }
