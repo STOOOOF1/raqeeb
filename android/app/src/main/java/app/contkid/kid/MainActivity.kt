@@ -236,9 +236,10 @@ class MainActivity : Activity() {
             val a = this@MainActivity
             runCatching { Policy.save(a, json) }
             runOnUiThread {
+                // العودة للأمام أولًا: اللعبة تحفظ تقدمها في onPause قبل نزعها من المسموح وتعليقها
+                if (Policy.kiosk(a) && !Policy.isOpen(a) && !a.hasWindowFocus()) Policy.bringToFront(a)
                 Policy.apply(a)
                 if (!Policy.isOpen(a)) site.close() // انتهى الوقت أو حلّ الفاصل
-                if (Policy.kiosk(a) && !Policy.isOpen(a) && !a.hasWindowFocus()) Policy.bringToFront(a)
             }
         }
 

@@ -412,6 +412,11 @@
     const open = st.unlocked && !S.breakOpen && !breakDue;
     save('ck-usage', S.U);
     capAlerts(st, tm, day);
+    // تنبيه قبل القفل بدقيقتين يصل فوق اللعبة (Toast): وقت كافٍ لحفظ التقدم قبل انتهاء الوقت
+    if (open && st.until && st.until - tm <= 2 * 60000 && st.until - tm > 0 && S.U.endWarned !== st.until) {
+      S.U.endWarned = st.until; save('ck-usage', S.U);
+      CK.beep(); N.toast('⏳ باقي دقيقتان على انتهاء وقتك، احفظ تقدمك في اللعبة الآن');
+    }
     const kiosk = S.d.child.kiosk_enabled;
     const sig = [open, st.until, st.breakAt, st.reason, st.mainsOk, kiosk, S.d.apps.map((a) => a.package).join()].join('|');
     drawHero(st, t);

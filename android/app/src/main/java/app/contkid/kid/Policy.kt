@@ -118,9 +118,16 @@ object Policy {
 
     /**
      * تعليق التطبيقات (مالك الجهاز): حين يُقفل الجهاز تُعلَّق التطبيقات المسموحة فتتوقف تمامًا، فلا تعمل في الخلفية
-     * ولا تظهر إشعاراتها، ويُرفع التعليق عند الفتح. وتطبيق أزاله الوالدان من المسموح يُعلَّق فورًا ولو كان الجهاز مفتوحًا.
+     * ولا تظهر إشعاراتها، ويُرفع التعليق عند الفتح. وتطبيق أزاله الوالدان من المسموح يُعلَّق ولو كان الجهاز مفتوحًا.
      * locked = null: رفع كل تعليق (وضع القفل متوقف).
+     *
+     * التعليق مؤجَّل ثلاث دقائق لا فوري: تعليق لعبة وهي في المقدمة يقتل عمليتها فجأة قبل أن تحفظ
+     * تقدم الطفل (أبنيته في لعبة بناء مثلًا تروح كلها). التأجيل يمنحها onPause والحفظ التلقائي
+     * وهي في الخلفية بعد عودة رقيب للأمام، ثم تُعلَّق. وإن فُتح الجهاز قبل التنفيذ أُلغي التعليق.
      */
+    private val suspendHandler = Handler(Looper.getMainLooper())
+    private var pendingSuspend: Runnable? = null
+
     private fun suspendApps(c: Context, dpm: DevicePolicyManager, admin: ComponentName, locked: Boolean?, keep: Set<String>) {
         val p = prefs(c)
         val allowed = allowed(c)
@@ -135,12 +142,29 @@ object Policy {
         want.removeAll(keep)
         val on = want - was
         val off = was - want
-        if (on.isNotEmpty()) {
-            val failed = runCatching { dpm.setPackagesSuspended(admin, on.toTypedArray(), true).toSet() }.getOrDefault(on)
-            want.removeAll(failed) // تطبيقات يرفض النظام تعليقها (كالمثبّت أو لوحة المفاتيح)
+        if (off.isNotEmpty()) {
+            runCatching { dpm.setPackagesSuspended(admin, off.toTypedArray(), false) }
+            p.edit().putStringSet("suspended", HashSet(was - off)).apply()
         }
-        if (off.isNotEmpty()) runCatching { dpm.setPackagesSuspended(admin, off.toTypedArray(), false) }
-        p.edit().putStringSet("suspended", want).putStringSet("lastAllowed", HashSet(allowed)).apply()
+        p.edit().putStringSet("lastAllowed", HashSet(allowed)).apply()
+        pendingSuspend?.let { suspendHandler.removeCallbacks(it) }
+        pendingSuspend = null
+        if (on.isEmpty()) return
+        val app = c.applicationContext
+        val task = Runnable {
+            pendingSuspend = null
+            // فُتح الجهاز أو عاد التطبيق للمسموح أثناء المهلة: لا تعليق
+            val still = on.filter { !(isOpen(app) && allowed(app).contains(it)) && it != app.packageName }
+            if (still.isEmpty()) return@Runnable
+            val failed = runCatching {
+                dpm(app).setPackagesSuspended(admin(app), still.toTypedArray(), true).toSet()
+            }.getOrDefault(still.toSet())
+            val done = still.toSet() - failed // تطبيقات يرفض النظام تعليقها (كالمثبّت أو لوحة المفاتيح)
+            val cur = prefs(app).getStringSet("suspended", emptySet()) ?: emptySet()
+            prefs(app).edit().putStringSet("suspended", HashSet(cur + done)).apply()
+        }
+        pendingSuspend = task
+        suspendHandler.postDelayed(task, 3 * 60_000L)
     }
 
     /** يطلب تركيز الصوت لحظة القفل: المشغّلات توقف التشغيل عند فقده نهائيًا، ثم نتخلى عنه */
@@ -157,11 +181,13 @@ object Policy {
         enforce(c)
     }
 
-    /** يطبّق السياسة ويعيد واجهة الطفل للأمام إن انتهى الوقت المفتوح */
+    /** يطبّق السياسة ويعيد واجهة الطفل للأمام إن انتهى الوقت المفتوح.
+     *  العودة للأمام قبل التطبيق: اللعبة تتلقى onPause وتحفظ تقدمها وهي ما زالت مسموحة،
+     *  بدل أن تُنتزع من Lock Task وتُعلَّق وهي في المقدمة فيضيع حفظها */
     fun enforce(c: Context) {
+        if (kiosk(c) && !isOpen(c)) bringToFront(c)
         apply(c)
         if (!isOpen(c)) MainActivity.instance?.closeSite()
-        if (kiosk(c) && !isOpen(c)) bringToFront(c)
     }
 
     fun bringToFront(c: Context) {
