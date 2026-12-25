@@ -83,6 +83,9 @@ object Policy {
                         admin,
                         DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO or
                             DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
+                            // التطبيقات الحديثة والإشعارات: طريقا عودة إضافيان من داخل لعبة ملء الشاشة
+                            DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW or
+                            DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
                             DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS,
                     )
                 }
@@ -92,8 +95,14 @@ object Policy {
                 }
                 runCatching { dpm.addPersistentPreferredActivity(admin, home, ComponentName(c, MainActivity::class.java)) }
                 for (r in RESTRICTIONS) runCatching { dpm.addUserRestriction(admin, r) }
-                runCatching {
-                    dpm.setPermissionGrantState(admin, c.packageName, android.Manifest.permission.RECORD_AUDIO,
+                // أذونات يمنحها مالك الجهاز بنفسه: الميكروفون، والظهور فوق التطبيقات لزر العودة
+                // العائم، والإشعارات لإشعار الحارس القابل للضغط
+                for (perm in listOf(
+                    android.Manifest.permission.RECORD_AUDIO,
+                    android.Manifest.permission.SYSTEM_ALERT_WINDOW,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                )) runCatching {
+                    dpm.setPermissionGrantState(admin, c.packageName, perm,
                         DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
                 }
                 suspendApps(c, dpm, admin, !open, keep)
@@ -104,6 +113,7 @@ object Policy {
         }
         schedule(c, now)
         MainActivity.instance?.syncLockTask()
+        ReturnButton.sync(c) // يختفي الزر عند القفل ويظهر والوقت مفتوح خارج الواجهة
     }
 
     /**

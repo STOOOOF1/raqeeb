@@ -3,9 +3,11 @@ package app.contkid.kid
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -106,11 +108,21 @@ class Guard : Service() {
     private fun goForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "حماية رقيب", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "حماية رقيب", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         }
+        // الإشعار نفسه طريق عودة: ضغطه من شريط الإشعارات يعيد الطفل لواجهة رقيب من داخل أي لعبة
+        val back = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_shield)
             .setContentTitle("رقيب يعمل")
+            .setContentText("اضغط للعودة إلى رقيب")
+            .setContentIntent(back)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_shield), "🏠 العودة إلى رقيب", back).build())
             .setOngoing(true)
             .build()
         runCatching {

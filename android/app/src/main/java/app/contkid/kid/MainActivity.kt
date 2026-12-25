@@ -39,6 +39,8 @@ class MainActivity : Activity() {
         private const val HOST = "appassets.androidplatform.net"
         private const val START = "https://$HOST/kid/index.html"
         @Volatile var instance: MainActivity? = null
+        /** واجهة رقيب في المقدمة الآن؟ زر العودة العائم يختفي حينها */
+        @Volatile var foreground: Boolean = false
     }
 
     private lateinit var rootView: FrameLayout
@@ -98,12 +100,21 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
+        ReturnButton.hide(this)
         Policy.apply(this)
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
     // خرج الطفل من التطبيق أو أُطفئت الشاشة: أغلق أي تسجيل مفتوح حتى لا يبقى الميكروفون شغالًا في الخلفية
     override fun onStop() {
         super.onStop()
+        // خرج الطفل لتطبيق مسموح (لعبة غالبًا): أظهر زر «🏠 رقيب» العائم ليستطيع العودة
+        ReturnButton.sync(this)
         if (::web.isInitialized) web.evaluateJavascript("window.ckStopMic && window.ckStopMic()", null)
     }
 
