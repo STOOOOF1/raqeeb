@@ -181,7 +181,7 @@
         q(sb.from('submissions').select('*').or(`status.eq.pending,day.gte.${since}`).order('created_at', { ascending: false })),
         q(sb.from('grants').select('*').or(`status.eq.ready,ends_at.gte.${nowIso}`).order('created_at')),
         q(sb.from('break_items').select('*').order('created_at')),
-        q(sb.from('messages').select('child_id').eq('room', 'direct').eq('sender', 'child').is('read_at', null)),
+        q(sb.from('messages').select('child_id,room').in('room', ['direct', 'note']).eq('sender', 'child').is('read_at', null)),
         q(sb.from('templates').select('*').order('sort').order('created_at')),
         q(sb.from('penalties').select('*').gte('day', since).order('created_at', { ascending: false })),
         q(sb.from('trips').select('*').order('sort').order('created_at', { ascending: false })).catch(() => []),
@@ -193,8 +193,8 @@
       const apps = !S.cur ? [] : S.cur === guess ? await appsP : await q(sb.from('apps').select('*').eq('child_id', S.cur).order('label'));
       if (S.cur) appsCache[S.cur] = apps;
       S.d = { members, schedules, apps, yt, sites, tasks, subs, grants, breaks, templates, penalties, trips, tripAnswers };
-      S.unread = {};
-      for (const m of unread) S.unread[m.child_id] = (S.unread[m.child_id] || 0) + 1;
+      S.unread = {}; S.noteUnread = {};
+      for (const m of unread) { const bag = m.room === 'note' ? S.noteUnread : S.unread; bag[m.child_id] = (bag[m.child_id] || 0) + 1; }
       if (!(S.tab === 'chat' && S.chatRoom === 'family')) S.famUnread = await CK.famUnread(fam).catch(() => 0);
       render();
     } catch (e) { console.error(e); toast(CK.errMsg(e)); }
@@ -249,7 +249,7 @@
       notify('🧭 ' + (c?.name || 'الطفل') + ' أجاب في رحلاتنا', (S.d.trips.find((t) => t.id === p.new.trip_id) || {}).title || '');
     }
     if (p.table === 'messages') {
-      if (p.eventType === 'DELETE') { if (p.old?.id) { S.chat?.remove(p.old.id); S.famChat?.remove(p.old.id); } return; } // الحذف اليومي للمحادثات
+      if (p.eventType === 'DELETE') { if (p.old?.id) { S.chat?.remove(p.old.id); S.famChat?.remove(p.old.id); S.noteChat?.remove(p.old.id); } return; } // الحذف اليومي للمحادثات
       const m = p.new;
       if (p.eventType !== 'INSERT' || !m) return;
       if (m.room === 'family') { // مجموعة الأسرة
@@ -261,12 +261,15 @@
         drawChrome(); if (S.tab === 'chat') drawChatTabs();
         return;
       }
-      const open = S.tab === 'chat' && S.chatRoom === 'direct' && S.chat && m.child_id === S.chatChild;
-      if (open) { S.chat.add(m); if (m.sender === 'child') S.chat.markRead(); return; }
+      const isNote = m.room === 'note';
+      const openChat = isNote ? S.noteChat : S.chat, openChild = isNote ? S.noteChild : S.chatChild;
+      const open = S.tab === 'chat' && S.chatRoom === (isNote ? 'note' : 'direct') && openChat && m.child_id === openChild;
+      if (open) { openChat.add(m); if (m.sender === 'child') openChat.markRead(); return; }
       if (m.sender === 'child') {
-        S.unread[m.child_id] = (S.unread[m.child_id] || 0) + 1;
+        const bag = isNote ? (S.noteUnread ||= {}) : S.unread;
+        bag[m.child_id] = (bag[m.child_id] || 0) + 1;
         const c = S.children.find((x) => x.id === m.child_id);
-        notify('رسالة من ' + (c?.name || 'الطفل'), m.kind === 'audio' ? 'رسالة صوتية 🎤' : m.body);
+        notify((isNote ? '❗ ملاحظة من ' : 'رسالة من ') + (c?.name || 'الطفل'), m.kind === 'audio' ? 'ملاحظة صوتية 🎤' : m.body);
         drawChrome(); if (S.tab === 'chat') drawChatTabs();
       }
       return;
@@ -954,17 +957,26 @@
   function drawChatTabs() {
     if (!S.chatWrap) return;
     const c = cur();
-    S.chatWrap.firstChild.replaceWith(CK.chatTabs([['direct', '💬 ' + (c ? 'مع ' + c.name : 'مباشرة'), c ? S.unread[c.id] : 0], ['family', '👨‍👩‍👧 مجموعة الأسرة', S.famUnread]],
+    S.chatWrap.firstChild.replaceWith(CK.chatTabs([['direct', '💬 ' + (c ? 'مع ' + c.name : 'مباشرة'), c ? S.unread[c.id] : 0], ['note', '❗ ملاحظات ' + (c ? c.name : ''), c ? (S.noteUnread || {})[c.id] : 0], ['family', '👨‍👩‍👧 مجموعة الأسرة', S.famUnread]],
       S.chatRoom, (id) => { if (id === S.chatRoom) return; S.chatRoom = id; localStorage.setItem('ck-chat-room', id); render(); }));
   }
   function viewChat() {
     const c = cur();
-    if (!c && S.chatRoom === 'direct') S.chatRoom = 'family';
+    if (!c && S.chatRoom !== 'family') S.chatRoom = 'family';
     S.chatWrap ||= h('div', { class: 'chat-wrap' }, h('div'), h('div', { class: 'chat-slot' }));
     let chat;
     if (S.chatRoom === 'family') {
       chat = S.famChat ||= CK.Chat({ familyId: S.me.family_id, sender: 'parent', senderName: S.me.name, room: 'family' });
       S.famUnread = 0;
+    } else if (S.chatRoom === 'note') {
+      if (!S.noteChat || S.noteChild !== c.id) {
+        S.noteChat = CK.Chat({ familyId: c.family_id, childId: c.id, sender: 'parent', senderName: S.me.name, room: 'note',
+          placeholder: 'رد على ملاحظة ' + c.name + '…',
+          noteText: 'ملاحظات ' + c.name + ' لتطوير النظام، كتابة وصوتًا، وتبقى محفوظة ولا تُحذف منتصف الليل' });
+        S.noteChild = c.id;
+      }
+      chat = S.noteChat;
+      if (S.noteUnread) S.noteUnread[c.id] = 0;
     } else {
       if (!S.chat || S.chatChild !== c.id) {
         S.chat = CK.Chat({ familyId: c.family_id, childId: c.id, sender: 'parent', senderName: S.me.name });

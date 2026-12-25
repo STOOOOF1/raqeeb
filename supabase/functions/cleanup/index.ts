@@ -25,6 +25,7 @@ Deno.serve(async (req) => {
   try {
     for (let i = 0; i < 100; i++) {
       const { data: rows, error } = await admin.from("messages").select("id,audio_path")
+        .neq("room", "note") // ملاحظات الأطفال لتطوير النظام تبقى ولا تُحذف
         .lt("created_at", cutoff).order("created_at").limit(500);
       if (error) throw error;
       if (!rows?.length) break;

@@ -173,6 +173,11 @@
     mainEl = h('div', { class: 'main' });
     navEl = h('nav', { class: 'nav' });
     root.replaceChildren(h('div', { class: 'app' }, heroEl, mainEl, navEl));
+    // زر ملاحظات أحمر واضح بعلامة تعجب: يرسل الطفل ملاحظته كتابة أو صوتًا لوالديه لتطوير النظام،
+    // ويبقى ظاهرًا حتى والجهاز مقفل، فأهم الملاحظات تأتي لحظة المشكلة
+    if (!document.querySelector('.note-fab')) {
+      document.body.append(h('button', { class: 'note-fab', type: 'button', title: 'أرسل ملاحظة لوالديك', 'aria-label': 'أرسل ملاحظة لوالديك', onclick: openNotes }, '!'));
+    }
     if (S.d.child) tick(true);
     if (!offline) await reload(true);
     CK.subscribe(onChange);
@@ -300,6 +305,7 @@
         return;
       }
       if (m.sender === 'parent') {
+        if (room === 'note') { S.chats.note?.add(m); CK.beep(); N.toast('❗ رد والداك على ملاحظتك'); toast('❗ رد والداك على ملاحظتك، افتح زر التعجب الأحمر'); return; }
         if (seeing) chat?.markRead();
         else { S.unread++; drawNav(); drawChatTabs(); }
         CK.beep(); N.toast('💬 رسالة من ' + (m.sender_name || 'والديك'));
@@ -1226,6 +1232,17 @@
     chat.focus(); chat.markRead();
     if (room === 'direct') S.unread = 0; else S.famUnread = 0;
     drawChatTabs(); drawNav();
+  }
+
+  // ================= ملاحظات تطوير النظام =================
+  function openNotes() {
+    const body = openOverlay('❗ ملاحظاتي لوالديّ');
+    const chat = S.chats.note ||= CK.Chat({ familyId: S.me.family_id, childId: S.me.child_id, sender: 'child', senderName: S.me.name,
+      room: 'note', placeholder: 'اكتب ملاحظتك… ما الذي أزعجك أو تتمنى تغييره؟',
+      noteText: 'ملاحظاتك تصل والديك لتطوير النظام، وتبقى محفوظة ولا تُحذف منتصف الليل. اكتبها أو سجّلها بصوتك بالضغط المطول على الميكروفون 🎤' });
+    body.append(h('div', { class: 'card soft' }, h('p', { class: 'small', style: 'margin:0' },
+      'واجهتك مشكلة في رقيب؟ قفل فجأة؟ ضاع تقدمك؟ عندك فكرة تجعله أفضل؟ أخبر والديك هنا كتابة أو بصوتك، وسيقرآنها ويطوّران النظام بناء عليها ❤️')), chat.el);
+    chat.focus(); chat.markRead();
   }
 
   boot();

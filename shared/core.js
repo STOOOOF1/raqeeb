@@ -420,13 +420,13 @@ const CK = (() => {
   const MIC_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.9V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.6a6 6 0 0 0 5-5.9Z"/></svg>';
   const SEND_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20.6 3.4 3.7 10.2c-.9.4-.8 1.6.1 1.9l6.2 1.9 1.9 6.2c.3.9 1.5 1 1.9.1l6.8-16.9c.3-.7-.4-1.4-1.1-1.1Z" transform="scale(-1,1) translate(-24,0)"/></svg>';
   const TRASH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Z"/></svg>';
-  // room: 'direct' محادثة الطفل مع والديه، و'family' مجموعة الأسرة كلها (الوالدان وكل الأبناء)
+  // room: 'direct' محادثة الطفل مع والديه، و'family' مجموعة الأسرة، و'note' ملاحظات الطفل لوالديه لتطوير النظام (لا تُحذف منتصف الليل)
   const famSeenKey = (familyId) => 'ck-fam-seen-' + familyId;
   const famSeen = (familyId) => localStorage.getItem(famSeenKey(familyId)) || '1970-01-01T00:00:00Z';
-  function Chat({ familyId, childId, sender, senderName, room = 'direct' }) {
+  function Chat({ familyId, childId, sender, senderName, room = 'direct', placeholder, noteText }) {
     const fam = room === 'family';
     const msgs = h('div', { class: 'msgs' });
-    const input = h('input', { type: 'text', placeholder: 'اكتب رسالة…', maxlength: 1000, enterkeyhint: 'send' });
+    const input = h('input', { type: 'text', placeholder: placeholder || 'اكتب رسالة…', maxlength: 1000, enterkeyhint: 'send' });
     const sendBtn = h('button', { class: 'wa-btn hidden', type: 'submit', title: 'إرسال', html: SEND_SVG });
     // زر الميكروفون على طريقة واتساب: اضغط مطولًا وتحدّث، ارفع إصبعك للإرسال، اسحب للأعلى للتثبيت، اسحب جانبًا للإلغاء
     const micBtn = h('button', { class: 'wa-btn mic', type: 'button', title: 'اضغط مطولًا للتسجيل', html: MIC_SVG });
@@ -437,7 +437,7 @@ const CK = (() => {
     const trashBtn = h('button', { class: 'wa-trash hidden', type: 'button', title: 'حذف التسجيل', html: TRASH_SVG, onclick: () => stopRec(false) });
     const recBox = h('div', { class: 'rec hidden' }, trashBtn, h('i'), recTime, recHint);
     const form = h('form', { class: 'send' }, input, recBox, micWrap, sendBtn);
-    const root = h('div', { class: 'chat' }, msgs, h('p', { class: 'chat-note' }, (fam ? 'مجموعة يراها الوالدان وكل الأبناء · ' : '') + 'تُحذف المحادثات تلقائيًا كل يوم عند منتصف الليل'), form);
+    const root = h('div', { class: 'chat' }, msgs, h('p', { class: 'chat-note' }, noteText || ((fam ? 'مجموعة يراها الوالدان وكل الأبناء · ' : '') + 'تُحذف المحادثات تلقائيًا كل يوم عند منتصف الليل')), form);
     const seen = new Map();
     let rec = null, timer = null, hold = null, locked = false, starting = false, myId = null;
     const isMine = (m) => (fam ? (m.sender_id ? m.sender_id === myId : false) : m.sender === sender);
@@ -553,7 +553,7 @@ const CK = (() => {
     async function markRead() {
       if (fam) { localStorage.setItem(famSeenKey(familyId), new Date().toISOString()); return; } // المجموعة: آخر اطلاع محفوظ على الجهاز
       const other = sender === 'parent' ? 'child' : 'parent';
-      await sb.from('messages').update({ read_at: new Date().toISOString() }).eq('room', 'direct').eq('child_id', childId).eq('sender', other).is('read_at', null);
+      await sb.from('messages').update({ read_at: new Date().toISOString() }).eq('room', room).eq('child_id', childId).eq('sender', other).is('read_at', null);
     }
     load().catch((e) => toast(errMsg(e)));
     return { el: root, room, add, remove, markRead, isMine, focus: () => { msgs.scrollTop = msgs.scrollHeight; } };
