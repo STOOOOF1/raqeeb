@@ -229,7 +229,7 @@
         q(sb.from('sites').select('*').order('created_at')).catch(() => []),
         q(sb.from('tasks').select('*').eq('active', true).order('sort').order('created_at')),
         q(sb.from('submissions').select('*').or(`status.eq.pending,day.gte.${since}`).order('created_at', { ascending: false })),
-        q(sb.from('grants').select('*').or(`status.eq.ready,ends_at.gte.${new Date().toISOString()}`).order('created_at')),
+        q(sb.from('grants').select('*').or(`status.eq.ready,ends_at.gte.${now().toISOString()}`).order('created_at')),
         q(sb.from('break_items').select('*').eq('active', true)),
         q(sb.from('messages').select('id', { count: 'exact', head: false }).eq('room', 'direct').eq('sender', 'parent').is('read_at', null)),
         q(sb.from('penalties').select('*').gte('day', since).order('created_at', { ascending: false })),
@@ -366,7 +366,7 @@
   // ولا يحسب إطفاء الشاشة ولا راحة العينين. مدة الإطفاء تأتي من النظام فتصح حتى لو توقفت الواجهة.
   function track(t, day) {
     const U = S.U, sc = N.screen(), restMs = (S.d.child.break_max_sec || 120) * 1000;
-    if (U.day !== day) { U.day = day; U.used = 0; }
+    if (U.day !== day) { U.day = day; U.used = 0; U.since = 0; U.rest = 0; }
     const gap = U.t ? t - U.t : 0;
     let on = 0, off = 0;
     if (gap > 0) {
@@ -403,10 +403,16 @@
     if (st.capped) st.until = snap('until', st.until);
     // راحة للعينين بعد كل N دقيقة متواصلة من فتح الشاشة، على أي وقت مفتوح
     let breakDue = false;
-    if (st.unlocked && c.break_mode !== 'off' && c.break_interval_min > 0 && (st.why !== 'parent' || c.breaks_on_parent) && st.until - tm > 60000) {
+    const breakMs = (c.break_max_sec || 120) * 1000;
+    if (st.unlocked && c.break_mode !== 'off' && c.break_interval_min > 0 && (st.why !== 'parent' || c.breaks_on_parent)
+        && st.until - tm > breakMs + 90000) { // لا فاصل يبتلع نهاية الوقت: يُرحَّل للوقت التالي
       const left = c.break_interval_min * 60000 - S.U.since;
       breakDue = left <= 0;
-      if (tm + left < st.until - 60000) st.breakAt = snap('breakAt', tm + Math.max(0, left));
+      if (left > 0 && left <= 2 * 60000 && S.U.breakWarned !== tm + left - (tm + left) % 60000) {
+        S.U.breakWarned = tm + left - (tm + left) % 60000; save('ck-usage', S.U);
+        CK.beep(); N.toast('👀 بعد دقيقتين استراحة قصيرة لعينيك، احفظ تقدمك في اللعبة');
+      }
+      if (tm + left < st.until - breakMs - 60000) st.breakAt = snap('breakAt', tm + Math.max(0, left));
     }
     if (breakDue && !S.breakOpen) openBreak(st.endGrant);
     const open = st.unlocked && !S.breakOpen && !breakDue;
@@ -417,6 +423,13 @@
       S.U.endWarned = st.until; save('ck-usage', S.U);
       CK.beep(); N.toast('⏳ باقي دقيقتان على انتهاء وقتك، احفظ تقدمك في اللعبة الآن');
     }
+    if (S.prevOpen && !open && !S.breakOpen) {
+      const why = { cap: '⏰ انتهى حدّك اليومي، نلتقي غدًا', force: '🔒 قفل والداك الجهاز', daylock: '🔒 الجهاز مغلق لبقية اليوم',
+        main: '⭐ أنجز مهامك الرئيسية ليُفتح الجهاز', window: '⏸ انتهى الوقت المسموح، وباقي وقتك محفوظ',
+        pause: '⏸ توقف وقتك، والباقي محفوظ لك' }[st.reason] || '⏰ انتهى وقتك، أنجز مهمة لتكسب وقتًا جديدًا';
+      CK.beep(); N.toast(why);
+    }
+    S.prevOpen = open;
     const kiosk = S.d.child.kiosk_enabled;
     const sig = [open, st.until, st.breakAt, st.reason, st.mainsOk, kiosk, S.d.apps.map((a) => a.package).join()].join('|');
     drawHero(st, t);
@@ -1073,12 +1086,14 @@
     S.breakOpen = true;
     const c = S.d.child, mode = c.break_mode, total = c.break_max_sec || 120;
     const t0 = Date.now();
-    let rested = 0;
     const finish = () => {
       S.resting = false;
       S.U.since = 0; S.U.rest = 0; save('ck-usage', S.U);
       S.breakOpen = false; closeOverlay();
-      if (grant && rested > 0) pushOp({ type: 'break', grant: grant.id, secs: rested }); // تعويض مدة الراحة
+      // تعويض مدة الفاصل كاملة (راحة العينين + الفائدة/السؤال): الفاصل لا يأكل من وقت اللعب أبدًا،
+      // وإلا انتهى الوقت أثناء الفاصل وعاد الطفل لشاشة قفل
+      const secs = Math.round((Date.now() - t0) / 1000);
+      if (grant && secs > 0) pushOp({ type: 'break', grant: grant.id, secs });
       else tick(true);
     };
     const last = localStorage.getItem('ck-last-break');
@@ -1123,7 +1138,7 @@
       step.textContent = STEPS[Math.floor(el / 8) % STEPS.length];
       num.textContent = CK.countdown(Math.max(0, total - el) * 1000);
       if (el < total) return;
-      clearInterval(timer); rested = total;
+      clearInterval(timer);
       CK.beep();
       content();
     }, 1000);
