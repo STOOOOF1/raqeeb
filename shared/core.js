@@ -174,7 +174,8 @@ const CK = (() => {
     // إذن والدين أُعطي بعد الإيقاف: لا يُجمَّد مع الوقت الموقوف
     const parentAfterPause = (g) => pa != null && g.source === 'parent' && new Date(g.starts_at).getTime() >= pa;
     let onlyParent = false;
-    const spans = (from) => d.grants.filter((g) => g.status === 'active' && g.ends_at && (g.source === 'parent' || mainsOk)
+    // عند حساب الباقي المحفوظ أثناء الإيقاف تُحسب المنح المكتسبة ولو نقصت المهام الرئيسية، فهي مجمّدة لا ملغاة
+    const spans = (from, keepEarned = false) => d.grants.filter((g) => g.status === 'active' && g.ends_at && (g.source === 'parent' || mainsOk || keepEarned)
       && (!onlyParent || parentAfterPause(g)))
       .map((g) => ({ s: new Date(g.starts_at).getTime(), e: new Date(g.ends_at).getTime(), g })).filter((i) => i.e > from);
     // نهاية الوقت المتصل الذي يبدأ قبل اللحظة t (تُدمج الأرصدة المتتابعة)
@@ -194,7 +195,7 @@ const CK = (() => {
       const parentNow = d.grants.some((g) => g.status === 'active' && g.ends_at && parentAfterPause(g)
         && new Date(g.starts_at).getTime() <= t0 && new Date(g.ends_at).getTime() > t0);
       if (!parentNow) {
-        const end = chainEnd(spans(pa), pa);
+        const end = chainEnd(spans(pa, true), pa);
         const left = end ? Math.max(0, Math.min(end - pa, capLeft())) : 0;
         // يستطيع أيضًا بدء وقت جاهز في الوقت المسموح (يُستأنف الموقوف أولًا ثم يبدأ الجديد بعده)
         return { ...base, reason: 'pause', left, canResume: inWindow && left > 0, canStart: inWindow && capLeft() > 0 };
@@ -213,7 +214,7 @@ const CK = (() => {
     if (!inWindow && !parentCur.length) {
       const lastEnd = Math.max(-Infinity, ...windows.filter((w) => w.e <= t0).map((w) => w.e));
       const pauseAt = Math.min(t0, Math.max(lastEnd, Math.min(...cur.map((i) => i.s))));
-      const end = chainEnd(spans(pauseAt), pauseAt);
+      const end = chainEnd(spans(pauseAt, true), pauseAt);
       return { ...base, reason: 'window', pauseAt, left: end ? Math.max(0, end - pauseAt) : 0 };
     }
 

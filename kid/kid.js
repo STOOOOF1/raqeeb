@@ -405,6 +405,29 @@
       CK.beep(); toast('⏸ انتهى الوقت المسموح، وباقي وقتك محفوظ لك'); N.toast('⏸ انتهى الوقت المسموح، وباقي وقتك محفوظ لك');
       return;
     }
+    // المهام الرئيسية ناقصة والرصيد المكتسب يجري محجوبًا: يُجمَّد من لحظة بدئه فلا يحترق وهو مقفل،
+    // ويُستأنف وحده فور اعتماد المهام الرئيسية (علامة محلية تميّزه عن إيقاف الطفل اليدوي)
+    if (st.reason === 'main') {
+      const running = S.d.grants.filter((g) => g.status === 'active' && g.source !== 'parent' && g.ends_at
+        && new Date(g.starts_at).getTime() <= tm && new Date(g.ends_at).getTime() > tm + 30000);
+      if (running.length) {
+        const dayStart = new Date(t); dayStart.setHours(0, 0, 0, 0);
+        const pauseAt = Math.max(dayStart.getTime(), Math.min(...running.map((g) => new Date(g.starts_at).getTime())));
+        if (S.autoPause !== pauseAt) {
+          S.autoPause = pauseAt;
+          localStorage.setItem('ck-main-autopause', String(pauseAt));
+          pushOp({ type: 'pause', at: iso(pauseAt) });
+          toast('⭐ أنجز مهامك الرئيسية أولًا، ووقتك محفوظ لك لا ينقص');
+          return;
+        }
+      }
+    }
+    if (st.reason === 'pause' && st.mainsOk && c.paused_at && +localStorage.getItem('ck-main-autopause') === new Date(c.paused_at).getTime()) {
+      localStorage.removeItem('ck-main-autopause');
+      pushOp({ type: 'resume', at: iso(tm) });
+      CK.beep(); toast('🎉 اعتُمدت مهامك الرئيسية، استُؤنف وقتك المحفوظ');
+      return;
+    }
     drawDayLock(st, tm);
     if (st.capped) st.until = snap('until', st.until);
     // راحة للعينين بعد كل N دقيقة متواصلة من فتح الشاشة، على أي وقت مفتوح
